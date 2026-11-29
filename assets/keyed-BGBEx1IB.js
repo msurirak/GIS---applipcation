@@ -1,0 +1,1 @@
+import{Ff as e,Nf as t,Pf as n,Vf as r}from"./index-CRVjHbvR.js";var i=n(class extends e{constructor(){super(...arguments),this.key=r}render(e,t){return this.key=e,t}update(e,[n,r]){return n!==this.key&&(t(e),this.key=n),r}});export{i as t};

@@ -1,0 +1,1 @@
+import{OP as e,a as t,ak as n,o as r}from"./index-CRVjHbvR.js";var i=e({lengthExecute:()=>a});function a(e,i={}){let{unit:a}=i,o=t(e).calculateLength2D();if(o&&a){let t=r(e);o=n(o,t,a)}return o}export{i as n,a as t};

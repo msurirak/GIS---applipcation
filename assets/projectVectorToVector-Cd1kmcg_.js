@@ -1,0 +1,1 @@
+import{CS as e,JS as t,MO as n,fo as r}from"./index-CRVjHbvR.js";import{t as i}from"./projectPointToVector-KoOkNTeV.js";function a(n,r,a,s){return r==null||s==null||n.length<2?!1:e(r,s)?t(n,r,0,a,s,0,1):(o.x=n[0],o.y=n[1],o.z=n[2],o.spatialReference=r,i(o,a,s))}var o=r(0,0,0,n.WGS84);export{a as t};

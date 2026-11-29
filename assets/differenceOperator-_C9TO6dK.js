@@ -1,0 +1,1 @@
+import{execute as e,supportsCurves as t}from"./operatorDifference-B2Ju_U9T.js";import{a as n,n as r,o as i,s as a}from"./index-CRVjHbvR.js";function o(t,o){let s=i(t);return a(e(n(t),n(o),r(s)),s)}t();export{o as differenceExecute};
