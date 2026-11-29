@@ -1,0 +1,1 @@
+import{Nr as e,OP as t,an as n}from"./index-CRVjHbvR.js";var r=t({execute:()=>a,isSimpleAsFeature:()=>s}),i=new n;function a(e,t,n){return i.execute(e,t,n,null)}function o(t,n,r){let a=i.executeMany(new e(t),n,r,null);return Array.from(a)}function s(e,t,n){return i.isSimpleAsFeature(e,t,n,null,null)}function c(){return i.supportsCurves()}export{a,r as i,o as n,c as r,s as t};

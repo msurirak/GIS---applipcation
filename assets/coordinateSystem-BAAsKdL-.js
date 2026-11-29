@@ -1,0 +1,1 @@
+import{MO as e,cC as t,pC as n}from"./index-CRVjHbvR.js";import"./boundedPlane-CLGbSK8C.js";n();function r(n,r){return n?t(r):r.isGeographic?e.PlateCarree:r}n();export{r as t};

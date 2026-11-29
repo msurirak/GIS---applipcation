@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Bangkok Flood Simulator</title>
+    <meta name="description" content="Interactive what-if flood simulation for Bangkok: rain zones, drainage, pumps, canals and the Chao Phraya." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 3C11 11 7 15.5 7 20a9 9 0 0 0 18 0c0-4.5-4-9-9-17z' fill='%230ea5e9'/%3E%3C/svg%3E" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link id="esri-theme" rel="stylesheet" />
+    <script type="module" crossorigin src="./assets/index-CRVjHbvR.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-BqPuxgaN.css">
+  </head>
+  <body>
+    <header class="topbar">
+      <button id="menuBtn" class="icon-btn" type="button"></button>
+      <div class="brand">
+        <span class="logo" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="26" height="26"><path d="M16 3C11 11 7 15.5 7 20a9 9 0 0 0 18 0c0-4.5-4-9-9-17z" fill="currentColor"/><path d="M11 21c1.5 2 3.5 2.5 6 2" stroke="#fff" stroke-width="1.8" fill="none" stroke-linecap="round" opacity=".8"/></svg>
+        </span>
+        <div class="brand-text">
+          <h1 data-i18n="app.title"></h1>
+          <p data-i18n="app.subtitle"></p>
+        </div>
+      </div>
+      <div class="spacer"></div>
+      <div class="seg" id="modeSeg" role="group">
+        <button type="button" data-mode="simple" data-i18n="mode.simple"></button>
+        <button type="button" data-mode="pro" data-i18n="mode.pro"></button>
+      </div>
+      <div class="compare-ctl">
+        <span class="switch-label" data-i18n="header.compare"></span>
+        <div class="seg" id="compareSeg" role="group">
+          <button type="button" data-cmp="swipe" data-i18n="cmp.swipe"></button>
+          <button type="button" data-cmp="side" data-i18n="cmp.side"></button>
+          <button type="button" data-cmp="off" data-i18n="cmp.off"></button>
+        </div>
+      </div>
+      <div class="seg" id="langSeg" role="group" aria-label="Language">
+        <button type="button" data-lang="en">EN</button>
+        <button type="button" data-lang="th">ไทย</button>
+      </div>
+      <button id="themeBtn" class="icon-btn" type="button"></button>
+    </header>
+
+    <div class="app">
+      <aside id="sidebar" class="sidebar">
+        <nav class="tabs" id="tabs"></nav>
+        <div class="panel" id="panel"></div>
+      </aside>
+
+      <main class="stage">
+        <div class="maps" id="maps">
+          <section class="mapwrap" id="realWrap">
+            <div class="map" id="mapReal"></div>
+            <div class="badge real"><span class="dot"></span><span data-i18n="map.real"></span></div>
+            <div class="card real-card" id="realCard"></div>
+          </section>
+          <section class="mapwrap" id="simWrap">
+            <div class="map" id="mapSim"></div>
+            <div class="badge sim"><span class="dot"></span><span data-i18n="map.sim"></span></div>
+            <div class="badge swipe-real"><span class="dot"></span><span data-i18n="map.real"></span></div>
+            <div class="badge swipe-sim"><span class="dot"></span><span data-i18n="map.sim"></span></div>
+            <div class="mode-hint" id="modeHint" hidden></div>
+            <div class="layers-box" id="layersBox"></div>
+            <div class="card legend" id="legend"></div>
+            <div class="card inspector" id="inspector" hidden></div>
+          </section>
+          <div class="loading" id="loading"><div class="spinner"></div><span>Loading Bangkok…</span></div>
+        </div>
+        <footer class="timeline" id="timeline"></footer>
+      </main>
+    </div>
+  </body>
+</html>

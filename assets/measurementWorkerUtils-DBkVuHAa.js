@@ -1,0 +1,1 @@
+import{Mk as e,xk as t}from"./index-CRVjHbvR.js";function n(n){return e(n)||t(n)?0:1}export{n as t};

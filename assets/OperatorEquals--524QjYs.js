@@ -1,0 +1,1 @@
+import{it as e,vt as t}from"./index-CRVjHbvR.js";var n=class extends t{getOperatorType(){return 2}execute(t,n,r,i){return e(t,n,r,3,i)}};export{n as OperatorEquals};

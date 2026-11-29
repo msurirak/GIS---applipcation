@@ -1,0 +1,1 @@
+import{EN as e,Uk as t}from"./index-CRVjHbvR.js";import{n,t as r}from"./FeatureLikeLayerView-Bxd30W-c.js";var i=class extends r{constructor(){super(...arguments),this.layer=null}},a=class extends n(i){};a=e([t(`esri.views.2d.layers.GeoJSONLayerView2D`)],a);var o=a;export{o as default};

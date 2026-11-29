@@ -1,0 +1,1 @@
+import{SC as e,bC as t,pv as n}from"./index-CRVjHbvR.js";function r({normalTexture:t,metallicRoughnessTexture:r,metallicFactor:i,roughnessFactor:a,emissiveTexture:o,emissiveFactor:s,occlusionTexture:c}){return t==null&&r==null&&o==null&&(s==null||n(s,e))&&c==null&&(a==null||a===1)&&(i==null||i===1)}var i=t(1,1,.5),a=t(0,.6,.2),o=t(0,1,.2);export{r as i,i as n,o as r,a as t};
