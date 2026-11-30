@@ -1,1 +1,0 @@
-import{E as e,Nr as t}from"./index-CRVjHbvR.js";var n=new e;function r(e,t){return n.accelerateGeometry(e,t,1)}function i(e,t,r){return n.execute(e,t,r,null)}function a(e,r,i,a){let o=n.executeMany(new t(e),new t([r]),i,null,a);return Array.from(o)}function o(){return n.supportsCurves()}export{r as accelerateGeometry,i as execute,a as executeMany,o as supportsCurves};

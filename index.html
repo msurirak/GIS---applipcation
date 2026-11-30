@@ -10,8 +10,6 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <link id="esri-theme" rel="stylesheet" />
-    <script type="module" crossorigin src="./assets/index-CRVjHbvR.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-BqPuxgaN.css">
   </head>
   <body>
     <header class="topbar">
@@ -29,6 +27,7 @@
       <div class="seg" id="modeSeg" role="group">
         <button type="button" data-mode="simple" data-i18n="mode.simple"></button>
         <button type="button" data-mode="pro" data-i18n="mode.pro"></button>
+        <button type="button" data-mode="engine" data-i18n="mode.engine"></button>
       </div>
       <div class="compare-ctl">
         <span class="switch-label" data-i18n="header.compare"></span>
@@ -72,6 +71,7 @@
         </div>
         <footer class="timeline" id="timeline"></footer>
       </main>
-    </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

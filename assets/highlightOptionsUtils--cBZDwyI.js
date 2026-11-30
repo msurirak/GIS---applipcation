@@ -1,1 +1,0 @@
-import"./index-CRVjHbvR.js";function e(e){return e?.name??`default`}export{e as t};

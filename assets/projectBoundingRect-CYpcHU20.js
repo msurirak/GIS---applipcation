@@ -1,1 +1,0 @@
-import{JS as e,MT as t,Ok as n,pC as r}from"./index-CRVjHbvR.js";function i(r,i,o,s){return r==null?!1:n(i,s)?(t(o,r),!0):(a[0]=r[0],a[1]=r[1],a[2]=0,!e(a,i,0,a,s,0)||(o[0]=a[0],o[1]=a[1],a[0]=r[2],a[1]=r[3],a[2]=0,!e(a,i,0,a,s,0))?!1:(o[2]=a[0],o[3]=a[1],!0))}var a=r();export{i as t};

@@ -1,0 +1,286 @@
+// Things that float over the maps: legend, layer list, click inspector, mode hint and the real-event card.
+import { h, svg, ICONS } from './dom.ts';
+import { t, pick, type Key } from '../i18n.ts';
+import { state, emit } from '../store.ts';
+import { type Ctx, districtName, fmt, fmtDepth, fmtHours } from '../ctx.ts';
+import { GROUND_STOPS, GROUND_TICKS } from '../render/flood-render.ts';
+import { DEPTH_STOPS, DEPTH_TICKS, DURATION_STOPS, DURATION_TICKS, START_STOPS, START_TICKS, SHARE_STOPS, SEVERITY_COLORS, causeCss, gradientCss } from '../colors.ts';
+import { CAUSES } from '../sim/engine.ts';
+import { districtSettings } from '../sim/scenario.ts';
+import { TUNNELS } from '../sim/presets.ts';
+import { EVENT_DAYS, eventDayAt } from '../data/sept2026.ts';
+import type { MapHit } from '../map/maps.ts';
+import { timeLabel } from './timeline.ts';
+import { renderPanel } from './panels.ts';
+
+let ctx: Ctx;
+let layersOpen = false;
+export let realDayOverride: number | null = null;
+let simpleNext: (() => void) | null = null;
+let paintToggle: { moving: () => boolean; toggle: () => void } | null = null;
+export const setPaintToggle = (p: { moving: () => boolean; toggle: () => void }) => { paintToggle = p; };
+let compareSetter: ((m: 'swipe' | 'side' | 'off') => void) | null = null;
+export const setCompareSetter = (fn: (m: 'swipe' | 'side' | 'off') => void) => { compareSetter = fn; };
+export const setSimpleNext = (fn: () => void) => { simpleNext = fn; };
+let realCardMin = typeof innerWidth !== 'undefined' && innerWidth < 1100;
+
+export function initOverlays(c: Ctx) {
+  ctx = c;
+  renderLayers();
+  renderLegend();
+  renderModeHint();
+  renderRealCard();
+}
+
+export function renderLegend() {
+  const el = document.getElementById('legend')!;
+  const o = state.overlay;
+  const r = ctx.client.result;
+  const th = state.theme;
+  const effective = r && !r.done && o !== 'depth' && o !== 'district' && o !== 'ground' ? 'depth' : o;
+  const ticks = (vals: string[], unit?: string) => h('div', { class: 'ticks' }, ...vals.map((v) => h('span', null, v)), unit ? h('span', null, unit) : null);
+  let body: Node[];
+  if (effective === 'depth' || effective === 'max') {
+    body = [h('h4', null, t(effective === 'max' ? 'ov.max' : 'legend.depth')), h('div', { class: 'bar', style: `background:${gradientCss(DEPTH_STOPS[th])}` }), ticks(DEPTH_TICKS, t('unit.cm'))];
+  } else if (effective === 'start') {
+    body = [h('h4', null, t('legend.start')), h('div', { class: 'bar', style: `background:${gradientCss(START_STOPS[th])}` }), ticks(START_TICKS, t('unit.h'))];
+  } else if (effective === 'duration') {
+    body = [h('h4', null, t('legend.duration')), h('div', { class: 'bar', style: `background:${gradientCss(DURATION_STOPS[th])}` }), ticks(DURATION_TICKS, t('unit.h'))];
+  } else if (effective === 'ground') {
+    body = [h('h4', null, t('legend.ground')), h('div', { class: 'bar', style: `background:linear-gradient(90deg, ${GROUND_STOPS.map(([, c], i) => `${c} ${(i / (GROUND_STOPS.length - 1)) * 100}%`).join(', ')})` }), ticks(GROUND_TICKS),
+      h('div', { class: 'row' }, h('span', { class: 'sw', style: 'background:#c026d3' }), t('eng.kWall')),
+      r ? h('div', { class: 'lod' }, t('legend.groundWater')) : null].filter(Boolean) as Node[];
+  } else if (effective === 'cause') {
+    body = [h('h4', null, t('legend.cause')), ...CAUSES.map((c, i) => h('div', { class: 'row' }, h('span', { class: 'sw', style: `background:${causeCss(i, th)}` }), t(`cause.${c}` as Key)))];
+  } else {
+    body = [h('h4', null, t('legend.district')), h('div', { class: 'bar', style: `background:${gradientCss(SHARE_STOPS[th])}` }), ticks(['0', '5', '15', '30', '50%'])];
+  }
+  // which level of detail the picture comes from
+  if (r && effective !== 'district' && effective !== 'ground') {
+    const lv = r.levels.map((l) => `${l.metres} m`).join(' + ');
+    body.push(h('div', { class: 'lod' }, t(r.levels.length > 1 ? 'legend.lodDetail' : 'legend.lodCity', { lv })));
+  }
+  el.replaceChildren(...body);
+}
+
+export function renderLayers() {
+  const box = document.getElementById('layersBox')!;
+  const btn = h('button', { type: 'button', 'aria-expanded': String(layersOpen), onclick: () => { layersOpen = !layersOpen; renderLayers(); } }, svg(ICONS.layers, 16), t('layers.title'));
+  const items: [keyof typeof state.layers, Key][] = [
+    ['canals', 'layers.canals'], ['infra', 'layers.infra'], ['zones', 'layers.zones'], ['districts', 'layers.districts'],
+    ['flow', 'layers.flow'], ['links', 'layers.links'],
+    ['risk', 'layers.risk'], ['subdistrict', 'layers.subdistrict'], ['flood2011', 'layers.flood2011'],
+  ];
+  const cmp = (['swipe', 'side', 'off'] as const).map((m) => {
+    const input = h('input', { type: 'radio', name: 'cmp', checked: state.compare === m });
+    input.addEventListener('change', () => { compareSetter?.(m); renderLayers(); });
+    return h('label', { class: 'cmp-only' }, input, t(`cmp.${m}` as Key));
+  });
+  const pop = layersOpen ? h('div', { class: 'card layers-pop' }, h('div', { class: 'grp cmp-only' }, t('header.compare')), ...cmp,
+    h('div', { class: 'grp cmp-only' }, t('layers.title')),
+    ...items.map(([k, key]) => {
+      const input = h('input', { type: 'checkbox', checked: state.layers[k] });
+      input.addEventListener('change', () => { state.layers[k] = input.checked; emit('layers'); });
+      return h('label', null, input, t(key));
+    })) : null;
+  box.replaceChildren(btn, pop || '');
+}
+
+export function renderModeHint() {
+  const el = document.getElementById('modeHint')!;
+  const m = state.mapMode;
+  if (m.kind === 'inspect') { el.hidden = true; return; }
+  const done = () => {
+    if (m.kind === 'draw') ctx.maps.cancelDraw();
+    state.mapMode = { kind: 'inspect' };
+    if (m.kind === 'infra') state.selectedDistrict = null;
+    emit('mode');
+  };
+  if (m.kind === 'simpleDistricts' || m.kind === 'paint') {
+    el.hidden = false;
+    const next = h('button', { type: 'button', onclick: () => simpleNext?.() }, `${t('simple.next')} →`);
+    const move = m.kind === 'paint' && paintToggle ? h('button', { type: 'button', class: 'ghost', onclick: () => { paintToggle!.toggle(); renderModeHint(); } }, t(paintToggle.moving() ? 'simple.paint' : 'simple.move')) : null;
+    el.replaceChildren(h('span', null, t(m.kind === 'paint' ? 'simple.paintHint' : 'simple.pickHint')), ...(move ? [move] : []), next);
+    return;
+  }
+  const text = m.kind === 'draw' ? t(m.shape === 'circle' ? 'rain.circleHint' : 'rain.drawHint')
+    : m.kind === 'zoneDistricts' ? t('rain.pickHint')
+      : m.kind === 'areaDistricts' ? t('area.pickHint')
+        : t('drain.editHint');
+  el.hidden = false;
+  el.replaceChildren(h('span', null, text), h('button', { type: 'button', class: m.kind === 'draw' ? 'ghost' : '', onclick: done }, t(m.kind === 'draw' ? 'common.cancel' : 'common.done')));
+}
+
+// ---------------------------------------------------------------- click inspector
+let inspectSeq = 0;
+export function hideInspector() { inspectSeq++; document.getElementById('inspector')!.hidden = true; ctx?.maps.showPumpRoute(null); }
+
+export function showInspector(hit: MapHit) {
+  const el = document.getElementById('inspector')!;
+  const wrap = document.getElementById('simWrap')!;
+  const r = ctx.client.result;
+  const s = state.scenario;
+  let title = '';
+  const rows: [string, string][] = [];
+  let actions: Node | null = null;
+  let extraNote = '';
+
+  if (hit.pumpId) {
+    const p = ctx.meta.pumps.find((x) => x.id === hit.pumpId)!;
+    title = `${t('insp.pump')}: ${p.name || p.nameEn || p.id}`;
+    const pct = s.pumpOverrides[p.id] ?? 1;
+    const route = ctx.maps.pumpRoute(p);
+    ctx.maps.showPumpRoute(route);
+    // where the water comes from and where it goes
+    rows.push([t('insp.pumpFrom'), route.fromText]);
+    rows.push([t('insp.pumpTo'), route.toText]);
+    rows.push([t('insp.capacity'), p.cap ? `${fmt(p.cap, 1)} ${t('unit.m3s')}${p.units ? ` · ${p.units} ${t('insp.units')}` : ''}` : `${p.units ? `${p.units} ${t('insp.units')} · ` : ''}${t('insp.capUnknown')}`]);
+    if (p.capText && p.src === 'BMA') rows.push([t('insp.bmaRecord'), p.capText]);
+    rows.push([t('insp.source'), p.src === 'BMA' ? t('insp.srcBma') : t('insp.srcOsm')]);
+    if (p.district) rows.push([t('res.colDistrict'), districtName(ctx.meta, p.district)]);
+    rows.push([t('insp.status'), pct >= 1 ? t('drain.pumpWorking') : pct > 0 ? t('drain.pumpHalf') : t('drain.pumpBroken')]);
+    const d = p.district;
+    if (d) {
+      const ds = districtSettings(ctx.meta, r ? r.scenario : s)[d];
+      const cap = (p.cap ?? 5) * ((r ? r.scenario : s).drainage.pumpTotal / 1200);
+      if (r && r.frames.length) {
+        const fi = Math.min(state.frame, r.frames.length - 1), f = r.frames[fi];
+        const eff = f.engine?.[0]?.pumpEff ?? 1;
+        const full = ds.pumpCap * eff;
+        const use = full > 0 ? Math.min(1, f.districtPump[d] / full) : 0;
+        const rate = use * cap * pct * eff;
+        let vol = 0;
+        for (let k = 1; k <= fi; k++) { const fr = r.frames[k], pr = r.frames[k - 1]; if (fr && pr && ds.pumpCap > 0) vol += (fr.districtPump[d] / ds.pumpCap) * cap * pct * (fr.t - pr.t); }
+        rows.push([t('insp.pumpNow'), `${fmt(rate, 1)} ${t('unit.m3s')} (${Math.round(use * 100)}% ${t('insp.ofCap')})`]);
+        rows.push([t('insp.pumpSoFar'), `${fmt(vol / 1e6, 2)} ${t('res.mcm')}`]);
+        rows.push([t('insp.fill'), `${Math.round(f.districtFill[d] * 100)}%`]);
+        if (eff < 0.99) rows.push([t('insp.riverSlow'), `${Math.round(eff * 100)}%`]);
+      }
+      rows.push([t('insp.districtPumps'), `${fmt(ds.pumpCap, 1)} ${t('unit.m3s')}${ds.tunnelCap ? ` (${t('insp.inclTunnels', { n: fmt(ds.tunnelCap, 1) })})` : ''}`]);
+    }
+    if (p.role) rows.push([t('insp.role'), p.role]);
+    extraNote = t('insp.pumpNote');
+    const setPct = (v: number) => () => { if (v >= 1) delete s.pumpOverrides[p.id]; else s.pumpOverrides[p.id] = v; s.drainagePreset = 'custom'; ctx.maps.renderInfra(); emit('scenario'); if (state.tab === 'drain') renderPanel(); showInspector(hit); };
+    actions = h('div', { class: 'actions' },
+      h('button', { class: 'btn small', type: 'button', 'aria-pressed': String(pct >= 1), onclick: setPct(1) }, t('drain.pumpWorking')),
+      h('button', { class: 'btn small', type: 'button', 'aria-pressed': String(pct > 0 && pct < 1), onclick: setPct(0.5) }, t('drain.pumpHalf')),
+      h('button', { class: 'btn small', type: 'button', 'aria-pressed': String(pct <= 0), onclick: setPct(0) }, t('drain.pumpBroken')));
+  } else if (hit.tunnelId) {
+    const tn = TUNNELS.find((x) => x.id === hit.tunnelId)!;
+    const on = s.tunnelOverrides[tn.id] ?? s.drainage.tunnelsOn;
+    title = `${t('insp.tunnel')}: ${pick(tn)}`;
+    rows.push([t('insp.capacity'), `${tn.cap} ${t('unit.m3s')}`], [t('insp.status'), on ? t('common.on') : t('common.off')]);
+    actions = h('div', { class: 'actions' }, h('button', { class: 'btn small', type: 'button', onclick: () => { s.tunnelOverrides[tn.id] = !on; s.drainagePreset = 'custom'; ctx.maps.renderInfra(); emit('scenario'); if (state.tab === 'drain') renderPanel(); showInspector(hit); } }, on ? t('common.off') : t('common.on')));
+  } else if (hit.risk) {
+    const a = hit.risk as Record<string, string>;
+    title = t('insp.risk');
+    rows.push(['', a.name || ''], [t('insp.problem'), a.problem || '–'], [t('res.colDistrict'), a.district || '–'], [t('insp.fixStatus'), a.status || '–']);
+  } else if (hit.gate) {
+    const a = hit.gate as Record<string, string>;
+    title = `${t('insp.gate')}${a.name ? `: ${a.name}` : ''}`;
+    rows.push(['', a.kind.replace('_', ' ')]);
+  } else {
+    const d = hit.district;
+    title = d ? districtName(ctx.meta, d) : t('insp.outside');
+    if (r && r.frames.length) {
+      const f = r.frames[Math.min(state.frame, r.frames.length - 1)];
+      const ask = ++inspectSeq;
+      // the per-pixel numbers live in the render worker; fill them in when they arrive
+      ctx.client.query(state.frame, hit.lon, hit.lat).then((p) => {
+        if (ask !== inspectSeq || el.hidden || !p || !p.inside) return;
+        const extra: [string, string][] = [];
+        if (p.water === 'river') extra.push([t('insp.water'), t('insp.river')]);
+        else if (p.water === 'sea') extra.push([t('insp.water'), t('insp.sea')]);
+        else {
+          if (p.water === 'pond') extra.push([t('insp.water'), t('insp.pond')]);
+          extra.push([t('insp.depth'), fmtDepth(p.depth ?? 0)]);
+          if (p.maxDepth !== null) extra.push([t('insp.max'), fmtDepth(p.maxDepth)]);
+          extra.push([t('insp.ground'), `${p.ground.toFixed(2)} ${t('unit.m')}`]);
+          if (p.start !== null) extra.push([t('insp.start'), fmtHours(p.start / 3600)]);
+          else if (p.maxDepth !== null && r.done) extra.push([t('insp.start'), t('insp.never')]);
+          if (p.duration) extra.push([t('insp.duration'), fmtHours(p.duration / 3600)]);
+          if (p.cause !== null) extra.push([t('insp.cause'), t(`cause.${CAUSES[p.cause]}` as Key)]);
+        }
+        extra.push([t('insp.level'), `${p.metres} m${p.metres < 180 ? '' : ` · ${t('insp.terrain30')}`}`]);
+        if (state.engine) {
+          if (p.cell) extra.push([t('insp.cell'), `#${p.cell.x}, ${p.cell.y} · ${p.cell.size} m`]);
+          if (p.waterLevel !== undefined) extra.push([t('insp.waterLevel'), p.waterLevel === null ? t('insp.dry') : `${p.waterLevel.toFixed(2)} ${t('unit.m')}`]);
+          if (p.rawGround !== undefined) extra.push([t('insp.rawGround'), `${p.rawGround.toFixed(2)} ${t('unit.m')}`]);
+          if (p.flags?.length) extra.push([t('insp.flags'), p.flags.map((x) => t(`flag.${x}` as Key)).join(', ')]);
+        }
+        const dl = el.querySelector('dl');
+        if (dl) dl.prepend(...extra.flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)]));
+      });
+      if (d) {
+        rows.push([t('insp.rain'), `${fmt(f.districtRain[d], 1)} ${t('unit.mmh')}`]);
+        rows.push([t('insp.fill'), `${Math.round(f.districtFill[d] * 100)}%${f.districtStorage ? ` · ${fmt(f.districtStorage[d] / 1e6, 2)} ${t('res.mcm')}` : ''}`]);
+        if (f.districtInflow) rows.push([t('insp.drainIn'), `${fmt(f.districtInflow[d], 1)} ${t('unit.m3s')}`]);
+        rows.push([t('insp.pumps'), `${fmt(f.districtPump[d], 1)} ${t('unit.m3s')}`]);
+        if (f.districtSpill && f.districtSpill[d] > 0.01) rows.push([t('insp.spill'), `${fmt(f.districtSpill[d], 1)} ${t('unit.m3s')}`]);
+        const net = ctx.maps.netExchange(f, d);
+        if (net !== null && Math.abs(net) > 0.05) rows.push([t(net > 0 ? 'insp.netIn' : 'insp.netOut'), `${fmt(Math.abs(net), 1)} ${t('unit.m3s')}`]);
+      }
+    } else {
+      rows.push(['', t('insp.noRun')]);
+      if (d) {
+        const ds = districtSettings(ctx.meta, s)[d];
+        rows.push([t('drain.pipe'), `${fmt(ds.pipeDesign)} ${t('unit.mmh')}`], [t('insp.pumps'), `${fmt(ds.pumpCap, 1)} ${t('unit.m3s')}`]);
+      }
+    }
+  }
+  el.replaceChildren(
+    h('button', { class: 'close', type: 'button', 'aria-label': 'Close', onclick: hideInspector }, svg(ICONS.close, 14)),
+    h('h4', null, title),
+    h('dl', { class: 'kv' }, ...rows.flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)])),
+    ...(actions ? [actions] : []),
+    ...(extraNote ? [h('p', { class: 'note', style: 'margin:8px 0 0' }, extraNote)] : []),
+  );
+  el.hidden = false;
+  const W = wrap.clientWidth, H = wrap.clientHeight;
+  const w = 300, hgt = el.offsetHeight || 200;
+  let x = hit.screen.x + 14, y = hit.screen.y - 20;
+  if (x + w > W - 8) x = hit.screen.x - w - 14;
+  if (x < 8) x = 8;
+  if (y + hgt > H - 8) y = H - hgt - 8;
+  if (y < 52) y = 52;
+  el.style.left = `${x}px`;
+  el.style.top = `${y}px`;
+}
+
+// ---------------------------------------------------------------- real event card
+export function realHours() {
+  if (realDayOverride !== null) return EVENT_DAYS[realDayOverride].at;
+  const r = ctx.client.result;
+  if (r && r.frames.length) {
+    const tt = r.frames[Math.min(state.frame, r.frames.length - 1)].t / 3600;
+    if (r.scenario.rainPreset === 'sept2026') return tt;
+    return 39; // peak day when the run is not a replay of the event
+  }
+  return 39;
+}
+
+export function clearRealOverride() { realDayOverride = null; }
+
+export function renderRealCard() {
+  const el = document.getElementById('realCard')!;
+  const hours = realHours();
+  const day = ctx.maps.renderReal(hours);
+  const r = ctx.client.result;
+  const synced = realDayOverride === null && r?.scenario.rainPreset === 'sept2026';
+  el.classList.toggle('min', realCardMin);
+  el.replaceChildren(
+    h('button', { class: 'collapse', type: 'button', 'aria-expanded': String(!realCardMin), title: realCardMin ? '+' : '–', onclick: () => { realCardMin = !realCardMin; renderRealCard(); } }, realCardMin ? '▴' : '▾'),
+    h('h3', null, pick(day.date)),
+    ...(synced ? [h('div', { class: 'note', style: 'margin:0' }, `${t('map.dayNote')}: ${timeLabel()}`)] : []),
+    h('p', { class: 'note' }, pick(day.note)),
+    h('div', { class: 'chips', style: 'margin-bottom:8px' }, ...EVENT_DAYS.map((d, i) => h('button', {
+      class: 'chip', type: 'button', 'aria-pressed': String(d === eventDayAt(hours)),
+      onclick: () => { realDayOverride = i; renderRealCard(); },
+    }, pick(d.date).split(/[,(]/)[0].replace(/ ช่วงเย็น| evening/, '')))),
+    ...[3, 2, 1].map((lv) => h('div', { class: 'row', style: 'gap:7px;font-size:12px;margin:2px 0' }, h('span', { style: `width:12px;height:12px;border-radius:3px;background:${SEVERITY_COLORS[lv]}` }), t(`sev.${lv}` as Key))),
+    h('div', { class: 'row', style: 'gap:7px;font-size:12px;margin:2px 0' }, h('span', { style: 'width:12px;height:0;border-top:3px dotted #be123c' }), getLangRoads()),
+    h('div', { class: 'src' }, t('map.realNote')),
+  );
+}
+
+const getLangRoads = () => (document.documentElement.lang === 'th' ? 'ถนนที่มีรายงานน้ำท่วม (ตำแหน่งโดยประมาณ)' : 'Reported flooded roads (approx.)');

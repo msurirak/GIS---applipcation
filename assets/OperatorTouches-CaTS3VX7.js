@@ -1,1 +1,0 @@
-import{OP as e,it as t,vt as n}from"./index-CRVjHbvR.js";var r=e({OperatorTouches:()=>i}),i=class extends n{getOperatorType(){return 5}execute(e,n,r,i){return t(e,n,r,8,i)}};export{i as n,r as t};

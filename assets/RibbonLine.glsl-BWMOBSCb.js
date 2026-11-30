@@ -1,1 +1,0 @@
-import"./VertexColor.glsl-BFjjKR-Y.js";export{c as build,l as numRoundJoinSubdivisions}from"./HUDMaterial-DIIQwMnn.js";import"./GLTextureMaterial-CEp05w96.js";import"./GeometryUtil-DunPrg-L.js";import"./getEmissions.glsl-i8hqliW_.js";import"./doublePrecisionUtils-Dgo1QQI5.js";
