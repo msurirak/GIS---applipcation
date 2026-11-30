@@ -350,9 +350,10 @@ export class Maps {
     L.removeAll();
     if (state.layers.links && f?.linkFlow) {
       const links = canalLinks(this.meta);
-      for (let i = 0; i < links.length; i++) {
+      // the 40 biggest flows of at least 0.5 m3/s
+      const order = links.map((_, i) => i).filter((i) => Math.abs(f.linkFlow![i] || 0) >= 0.5).sort((a, b) => Math.abs(f.linkFlow![b]) - Math.abs(f.linkFlow![a])).slice(0, 40);
+      for (const i of order) {
         const q = f.linkFlow[i] || 0;
-        if (Math.abs(q) < 0.2) continue;
         const [a, b] = q > 0 ? [links[i].a, links[i].b] : [links[i].b, links[i].a];
         const pa = this.centroids.get(a), pb = this.centroids.get(b);
         if (!pa || !pb) continue;
@@ -360,7 +361,7 @@ export class Maps {
         const s0 = [pa[0] + (pb[0] - pa[0]) * 0.18, pa[1] + (pb[1] - pa[1]) * 0.18], s1 = [pa[0] + (pb[0] - pa[0]) * 0.82, pa[1] + (pb[1] - pa[1]) * 0.82];
         L.add(new Graphic({
           geometry: new Polyline({ paths: [[s0, s1]], spatialReference: WGS84 }),
-          symbol: { type: 'simple-line', color: [13, 148, 136, 0.9], width: Math.min(7, 1.2 + Math.sqrt(Math.abs(q)) * 0.9), cap: 'round', marker: { style: 'arrow', placement: 'end', color: [13, 148, 136, 1] } } as never,
+          symbol: { type: 'simple-line', color: [13, 148, 136, 0.85], width: Math.min(3.5, 1 + Math.sqrt(Math.abs(q)) * 0.35), cap: 'round', marker: { style: 'arrow', placement: 'end', color: [13, 148, 136, 1] } } as never,
           attributes: { q },
         }));
       }
