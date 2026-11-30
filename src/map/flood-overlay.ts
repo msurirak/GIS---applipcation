@@ -24,9 +24,11 @@ export class FloodOverlay {
   private busy = false;
   private again = false;
   lastMs = 0; // how long the last picture took to draw (for checks)
+  private retries = 0;
 
   constructor(private view: MapView, private layer: MediaLayer, private client: SimClient, private meta: GridMeta) {
     reactiveUtils.when(() => view.stationary, () => { if (this.want) this.refresh(); });
+    view.when(() => { if (this.want) this.refresh(); });
     client.on('available', () => { if (this.want) this.refresh(); });
   }
 
@@ -52,7 +54,13 @@ export class FloodOverlay {
     const w = this.want, r = this.client.result;
     if (!w || (!r && w.overlay !== 'ground')) { this.setImage(null); return; }
     const plan = this.plan();
-    if (!plan) { this.setImage(null); return; }
+    if (!plan) {
+      this.setImage(null);
+      // the map may not know its size yet (first load): try again shortly
+      if (this.retries++ < 20) setTimeout(() => this.refresh(), 300);
+      return;
+    }
+    this.retries = 0;
     const img = await this.client.draw(w.frame, w.overlay, w.theme, plan.view, { water: true, grid: state.layers.grid });
     if (!img || (this.client.result?.id ?? 0) !== img.run || this.want !== w) return;
     this.lastMs = img.ms;
