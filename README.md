@@ -1,15 +1,137 @@
 # Bangkok Flood Simulator
 
-An interactive what-if flood simulation for Bangkok. You set rain zones, drainage, pumps, canals and the Chao Phraya level.
+A web app for trying out "what if" flood scenarios in Bangkok. You control where it rains, how hard and for how long. You can also change the drains, pumps, tunnels, clogging and the Chao Phraya level. The app then simulates where water collects, how deep it gets, when it floods and why. A second map beside it shows the real September 2026 flood, simplified, for comparison.
 
-This repository has the built static website: `index.html`, `assets/` and `sim/`.
+This is a simplified simulation for exploring ideas, not a flood forecast.
 
-## View it locally
+## Run it
+
+Requires Node.js 20 or newer to run the app; the check scripts (`npm run test:engine`, `scripts/calibrate.mjs`) load the TypeScript engine directly and need Node.js 22.18 or newer.
+
+```powershell
+npm install
+npm run dev
+```
+
+Then open http://localhost:5173.
+
+To build a version you can host anywhere as static files:
+
+```powershell
+npm run build
+npm run preview
+```
+
+The `dist/` folder is then the whole website.
+
+### Optional: ArcGIS API key
+
+The map uses the ArcGIS Maps SDK for JavaScript with Esri's public gray canvas basemap, which works without a key. If you have an ArcGIS API key with basemap access, put it in `.env`:
 
 ```
-python3 -m http.server 8000
+VITE_ARCGIS_API_KEY=your-key
 ```
 
-Then open http://localhost:8000. The page will not work if you open `index.html` straight from the disk, because it loads ES modules and web workers.
+The app then uses Esri's vector basemap styles instead.
 
-It can also be hosted as-is on GitHub Pages: Settings → Pages → Deploy from branch `main`, folder `/ (root)`.
+## How to use
+
+The header switches between **Simple**, **Pro** and **Engine** mode.
+
+**Live site:** https://bangkok-flood-simulator.vercel.app (built by Vercel from this repository on every push to `main`).
+
+### Simple mode (step by step)
+
+1. **Districts:** click the districts you want on the map and pick a level of detail: 90 m (fast), 60 m (normal), 30 m (fine), 15 m or 10 m (finer, finest). The panel shows how many cells that is and roughly how long it takes; levels that would be too big for your selection are greyed out. The rest of Bangkok runs at 180 m alongside, so neighbouring districts still send their water in, and the map shows both.
+2. **Rain:** paint rain on the map with a brush. Each stroke adds rain, so painting over the same place again makes it heavier (strokes stack). You can set brush size and rain per stroke, and use Erase, Undo, Clear, *Add … over my districts*, how long it rains, and steady or storm-peak rain. On a phone, use *Move map* in the hint to pan.
+3. **Run:** choose street drains (clean / normal / blocked), pumping stations (all working / half broken) and the Chao Phraya (normal / high tide), then press **Run simulation**. Results, causes, *Try a fix* and the run comparison appear below. The real event comes back as a swipe overlay for this step.
+
+### Pro mode (all settings)
+
+- **Rain tab:** pick a preset or build your own rain zones. Each zone can be the whole city, chosen districts, a drawn area or a circle, with its own rate, start time, length and shape (steady or storm peak). The "water gathering" slider (1.00–2.00) is your `point += flowrate × realSurface ÷ usableSurface` reference: buildings cover part of the ground, so the same water stands deeper on the usable surface (no water is added). The default 1.5 means about a third of the dense core is buildings, less in the suburbs.
+- **Drainage tab:** presets for the drain system, clogging and the river and sea. There are sliders for street-drain design rain, total pumping, canal level before the rain and each tunnel. Press **Edit pumps and districts on the map** to break or repair a pumping station, or to give one district its own clogging, pumps and drain size.
+- **Area tab:** *Whole Bangkok* runs all 50 districts on 180 m cells. *Selected districts* adds a finer level (90, 60, 30, 15 or 10 m) for the districts you click, with a cell count and time estimate. 15 m and 10 m cells run on ground blended (bilinear) from the 30 m height data: shorelines get smoother, but no new ground detail is added, and runs take much longer. The city level runs alongside and hands its water levels to the edge of the detailed area.
+- **Run simulation:** results stream in while it runs. Use the timeline to replay, and **Show** to switch between water depth, deepest water, when flooding starts, hours under water, main cause and district summary.
+- **Results tab:** flooded area, worst districts, the main cause of flooding and one-click "Try a fix" buttons. **Compare runs** shows whether a change helped.
+- **Real event comparison (header):** *Swipe* lays the September 2026 flood over the simulation map; drag the divider to compare the two. *Split* shows two linked maps side by side, and *Off* hides the real event. While replaying the September preset, the real-event picture follows the timeline.
+- **Click a pumping station** to see where it takes water from (nearest named canal), where it pumps it to (the Chao Phraya, or the next bigger canal out of the city; drawn as a red arrow), its capacity and pumps, how much it is pumping right now and how much it has pumped so far.
+- **Layers → Canal fill and drain direction:** canals coloured by how full their district's canal store is (blue, amber, red = full and overflowing back onto the streets, dashed), with arrows pointing towards the nearest pumping station or the river; the river is coloured by its level against the flood walls. **Water moving between districts** draws the canal exchange between neighbouring districts as arrows (width = flow).
+- **Results → Save this run** keeps the whole run in the browser (IndexedDB). **Compare tab:** pick a run and a district for A and B (same run or different runs: the one on screen, saved runs or ready-made results); it shows both over time, a side-by-side table (flooded share, depth, rain, canal fill, pumping, ground height, storage and pumping per km², drains…) and a ranked list of *why* one flooded more. Saved runs can be shown again, renamed, downloaded as a `.bfsrun` file and uploaded on another computer.
+- **Ready-made results (Sept 2026):** the September 2026 replay already simulated for the whole city (180 m) and for every district named in the reports, in eight groups at 30 m. They open in a few seconds (`public/presets/`, made with `npm run presets`).
+- **Engine mode:** everything in Pro mode plus an *Engine* tab and the height map: the 30 m model ground (with canals, ponds, river and flood walls marked, and the simulation cells drawn as a grid when zoomed in) with the water on top. While it runs, the tab shows the time step, wet cells and deepest flow per level, the full water balance (rain, soaked, drains, pumped, overflow, edges, on the ground, in canals, balance error), every district's canal store (fill, inflow, pumping, overflow) and the biggest flows between districts. Clicking the map also shows the model cell, its water level and the raw height data.
+- Click anywhere on the map for the values at that exact 30 m spot: water now, deepest, ground height, when it started flooding, how long it was under water, the main cause and which level it was simulated on, plus the district's rain, canal fill and pumping. The header also has English/Thai and light/dark switches.
+- The legend says which levels are on screen. Water is always drawn on the 30 m ground: zoomed out each screen pixel averages several 30 m pixels, zoomed in the ground is blended between pixels so shorelines are smooth.
+
+## How the model works
+
+`src/sim/` has no browser dependencies; it runs in a Web Worker and in the Node tests.
+
+1. **Levels of detail with 30 m ground (`level.ts`):** a level is a grid of 180, 90, 60 or 30 m cells, each made of 30 m terrain pixels. Coarse cells are not flat: each keeps a small table of how its 30 m ground fills up (water first stands in the lowest pixels, then spreads), and each face between cells keeps the height of the 30 m pixels on either side of the shared edge, so water stops at ridges and walls. This "subgrid" approach (as in SFINCS and other current flood models) lets a 180 m run put water on the right streets, and all levels describe the same ground.
+2. **Surface flow (`engine.ts`):** a local-inertial shallow-water scheme (Bates et al., 2010) moves water between cells, with the standard θ = 0.8 smoothing of face flows (de Almeida et al., 2012) so deep water does not oscillate. The time step follows the deepest water that is actually flowing.
+3. **Rain → runoff (soil gets wetter):** the SCS curve-number method. Each cell remembers how much rain it has had. The first millimetres soak in, and as the ground saturates more and more runs off. Curve numbers by district type: dense core 95, urban 90, suburban 83, semi-rural fields 74.
+4. **Street drains:** each cell can drain up to *design rain × runoff × (1 − clogging)*. Land within about 75 m of a canal drains much faster.
+5. **Canals and pumps:** each district has one drainage store, made up of its canals (length from OpenStreetMap × typical width and depth) plus its share of BMA's 13.71 million m³ of retention ponds. Pumps and tunnels empty it, up to their capacity, and they lose efficiency when the river is high. Stores share water with neighbouring districts. When a store is nearly full, street drains back up.
+6. **River and sea:** the Chao Phraya and the Gulf hold a fixed level behind flood walls. Water only crosses if it rises above the wall.
+7. **Causes:** while water rises in a cell, the engine records why: too much rain for the drains, clogging, canals full or pumps too slow, high river, or low ground collecting runoff.
+
+**Two levels at once (`run.ts`):** the whole city always runs at 180 m. With a detailed area, the city level runs a few minutes ahead and holds its **water level** (not depth) along the edge of the detailed level, so higher ground at the edge gets less water and lower ground more.
+
+**Drawing (`src/render/`):** a separate worker draws the water: depth at a 30 m pixel = the cell's water level minus that pixel's ground. Ponds get the height of their banks, so a flood that tops them is drawn across them. Only the part of the map on screen is drawn, at screen resolution.
+
+### Checks
+
+`npm run test:engine` runs every preset, a painted storm, detailed runs at 60 m and 30 m, the same storm at 180, 90 and 60 m, the same storm at 30, 15 and 10 m, and saves and reopens a run. It fails if any of these happen:
+- water is not conserved on any level (more than 0.01% error)
+- any water amount is negative or invalid, or a cell's water level does not match its water volume
+- a fill table is not consistent (volume → level → volume) or the flooded share leaves 0–100%
+- canal fill leaves 0–100%
+- water on land spikes unrealistically (more than 2.5 m in the top 0.1% of cells)
+- the levels of detail disagree by more than 40% (or 4 points) on any district's flooded share
+- a saved run does not reopen exactly (every water level and figure)
+
+### Match with the real event
+
+For the September 2026 replay, the Results tab scores each district's peak flooded share (land under more than 10 cm, ponds left out) against the reported severity:
+- **rank agreement** (Spearman), where 1.00 means the same order as reported
+- the share of districts within one level
+
+The shares are turned into the reported 0–3 scale at 0.5% (a few streets), 4% (widespread) and 15% (large areas). With the current settings the rank agreement is 0.83, with 70% of districts on exactly the reported level and 92% within one level. Bang Khen, Suan Luang, Lat Phrao and Wang Thonglang come out drier than reported; their reports were mostly about single roads. `node scripts/calibrate.mjs` re-runs this comparison for other settings. The reported levels are simplified from news reports, so treat the score as a sanity check, not proof.
+
+## Data
+
+`npm run data` rebuilds `public/sim/` from the raw files in `data/` (the raw files are not in this repository; `public/sim/` already holds the result).
+
+| File | Source |
+|---|---|
+| `dem.tif` | Copernicus GLO-30 DEM (© DLR/Airbus, provided under COPERNICUS by the EU and ESA). The ground is the 15th percentile of land pixels in 270 m windows (roofs and trees are the upper part), smoothed and kept within a band around the 1 km median. Canals are filled to bank level (they belong to the drainage store); ponds keep their lower water surface. Everything ships as one gzip file, `public/sim/terrain.bin` (2.5 MB). |
+| `districts.geojson` | 50 Bangkok districts with Thai and English names (ArcGIS Online public layer "2011 Flooding Extents and Bangkok"). |
+| `canals.geojson`, `osm_water_infrastructure.geojson` | © OpenStreetMap contributors (ODbL). |
+| `pumping_stations.geojson` | BMA pumping stations, Thailand open government data (data.go.th, `pump_sta`). |
+| `bma_flood_risk_points.geojson` | BMA flood-risk locations (ArcGIS Online public layer). |
+| `subdistrict_flood_risk.geojson` | Subdistrict flood-risk scores and GISTDA flood history (ArcGIS Online public layer). |
+| `flood_2011_*.geojson` | MODIS 2011 flood extents (ArcGIS Online public layer). |
+
+The September 2026 comparison (`src/data/sept2026.ts`) is a simplified reconstruction from news reports (Nation Thailand, Bangkok Post, Khaosod English, Al Jazeera). It is not an official dataset.
+
+**Approximations to know about:** tunnel routes and capacities; capacities for pumping stations other than BMA's 16 main ones; canal widths and depths; how pumping is split between districts; runoff by district type. The free terrain model is roughly ±1 m in built-up areas, which matters a lot in a city that sits 0–2 m above sea level. Real BMA drainage, pump and DEM data can be dropped into `data/` to replace these.
+
+## Project layout
+
+```
+data/                raw downloaded data
+scripts/build-data.mjs   data → simulation grids and map layers (public/sim)
+scripts/test-engine.mjs  headless engine checks on every preset (fails on errors)
+scripts/calibrate.mjs    scores settings against the September 2026 reports
+scripts/preview-grid.mjs draws the 30 m ground to a PNG for checking
+src/sim/             terrain pack, levels of detail, engine, runs, presets, worker
+src/render/          flood drawing (worker) on the 30 m ground
+src/map/             ArcGIS map views, flood overlay, rain brush
+src/ui/              sidebar panels, timeline, legend, inspector
+scripts/make-presets.mjs  runs the ready-made Sept 2026 results into public/presets
+src/sim/runfile.ts   one finished run as a file (saved runs and ready-made results)
+src/saved.ts         saved runs in the browser (IndexedDB) and loading ready-made results
+src/compare.ts       district figures and the reasons one district flooded more than another
+src/ui/engine-panel.ts, compare-panel.ts, runs-panel.ts   Engine, Compare and saved-run panels
+src/data/sept2026.ts real-event reconstruction
+src/data/presets.ts  which districts each ready-made result covers
+```

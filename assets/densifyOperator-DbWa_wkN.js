@@ -1,1 +1,0 @@
-import{IE as e,WO as t,a as n,o as r,s as i}from"./index-CRVjHbvR.js";import{execute as a,supportsCurves as o}from"./operatorDensify-lJB29CNG.js";function s(o,s,c={}){let{maxAngleInDegrees:l=0,maxDeviation:u=0,unit:d}=c,f=r(o);return d&&(s=t(s,d,f),u&&=t(u,d,f)),i(a(n(o),s,u,e(l)),f)}o();export{s as densifyExecute};

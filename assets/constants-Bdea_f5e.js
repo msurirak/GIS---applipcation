@@ -1,1 +1,0 @@
-import{Rc as e}from"./index-CRVjHbvR.js";var t=15.5,n=1024,r={outlineWidth:.75,referenceWidth:.75,cap:e.CIMSolidStroke.capstyle,join:e.CIMSolidStroke.joinstyle,miterLimit:e.CIMSolidStroke.miterlimit};export{n,t as r,r as t};

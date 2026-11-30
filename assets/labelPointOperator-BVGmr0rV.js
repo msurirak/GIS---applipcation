@@ -1,1 +1,0 @@
-import{execute as e,supportsCurves as t}from"./operatorLabelPoint-CRf4bSRV.js";import{a as n,o as r,r as i}from"./index-CRVjHbvR.js";function a(t){return i(e(n(t)),r(t))}t();export{a as labelPointExecute};

@@ -1,1 +1,0 @@
-import{ln as e}from"./index-CRVjHbvR.js";var t=new e;function n(e,n,r,i){return t.execute(e,n,r,i,null)}function r(){return t.supportsCurves()}export{n as execute,r as supportsCurves};

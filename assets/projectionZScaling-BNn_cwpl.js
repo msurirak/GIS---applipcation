@@ -1,1 +1,0 @@
-import{GS as e,US as t}from"./index-CRVjHbvR.js";import{n}from"./zscale-BWRvEGtz.js";function r(r,i,a){let o;for(let s of r)if(!(!s||!e(s)||`vertexAttributes`in s)){if(!o){let e=`type`in s?s.type:t(s);if(o=n(e,i,a),!o)return}o(s)}}export{r as t};

@@ -1,1 +1,0 @@
-import"./index-CRVjHbvR.js";export{n as build}from"./ColorMaterial-VYvAfKrB.js";import"./VertexColor.glsl-BFjjKR-Y.js";import"./getEmissions.glsl-i8hqliW_.js";import"./doublePrecisionUtils-Dgo1QQI5.js";

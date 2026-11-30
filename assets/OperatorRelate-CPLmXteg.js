@@ -1,1 +1,0 @@
-import{N as e,Pt as t,W as n,jt as r}from"./index-CRVjHbvR.js";var i=class{supportsCurves(){return!0}getOperatorType(){return 1}execute(e,t,n,i,a){return r(e,t,n,i,a)}isValidDE9IM(e){return t(e)===0}accelerateGeometry(t,n,r){return e(t,n,r)}canAccelerateGeometry(e){return n(e)}};export{i as OperatorRelate};

@@ -1,1 +1,0 @@
-import{ak as e,d as t,h as n,t as r}from"./index-CRVjHbvR.js";function i(r,i={}){let{unit:a}=i,o=n(r).calculateLength2D(),s=t(r);return o&&a&&s&&(o=e(o,s,a)),o}function a(e,t={}){return r(`json.lengthOperator`,`execute`,`lengthExecute`),i(e,t)}export{a as execute,i as lengthExecute};

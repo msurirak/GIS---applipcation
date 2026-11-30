@@ -1,1 +1,0 @@
-export{R as create,lt as createFromWKT}from"./index-CRVjHbvR.js";

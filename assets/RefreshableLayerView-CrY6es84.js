@@ -1,1 +1,0 @@
-import{EN as e,Uk as t,dN as n,wD as r,zM as i}from"./index-CRVjHbvR.js";var a=a=>{let o=a,s=class extends o{initialize(){this.addHandles(r(()=>this.layer,`refresh`,e=>{this.doRefresh(e.dataChanged).catch(e=>{i(e)||n.getLogger(this).error(e)})}),`RefreshableLayerView`)}};return s=e([t(`esri.views.layers.RefreshableLayerView`)],s),s};export{a as t};
