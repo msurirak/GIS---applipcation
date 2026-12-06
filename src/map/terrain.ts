@@ -16,7 +16,7 @@ const NODATA = -32767;
 const SEA = -2; // below this the tiles are sea floor
 const R = 6378137;
 const HALF = Math.PI * R;
-const CACHE = 160; // elevation tiles kept in memory
+const CACHE = 120; // elevation tiles kept in memory
 
 export type ColourMode = 'bands' | 'fit';
 export interface TerrainSettings { colours: ColourMode; shade: number; water: number | null }
@@ -60,7 +60,28 @@ const lonToX = (lon: number, z: number) => ((lon + 180) / 360) * 2 ** z;
 const latToY = (lat: number, z: number) => { const s = Math.sin((lat * Math.PI) / 180); return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * 2 ** z; };
 const yToLat = (y: number, z: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / 2 ** z))) * 180) / Math.PI;
 
-interface Grid { v: Float32Array; w: number; h: number; vertex: boolean }
+interface Grid { v: Float32Array; w: number; h: number; vertex: boolean; soft?: Grid }
+
+/** The same grid averaged over 5×5 points, for calmer colours close up (worked out once per tile). */
+function softened(g: Grid): Grid {
+  if (g.soft) return g.soft;
+  const { w, h } = g, r = 2;
+  const pass = (src: Float32Array, dx: number, dy: number) => {
+    const out = new Float32Array(src.length);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let sum = 0, n = 0;
+      for (let k = -r; k <= r; k++) {
+        const xx = Math.min(w - 1, Math.max(0, x + k * dx)), yy = Math.min(h - 1, Math.max(0, y + k * dy));
+        const q = src[yy * w + xx];
+        if (q === q) { sum += q; n++; }
+      }
+      out[y * w + x] = n ? sum / n : NaN;
+    }
+    return out;
+  };
+  g.soft = { v: pass(pass(g.v, 1, 0), 0, 1), w, h, vertex: g.vertex };
+  return g.soft;
+}
 
 function loadSettings(): TerrainSettings {
   const d: TerrainSettings = { colours: 'bands', shade: 1, water: null };
@@ -149,13 +170,11 @@ export class TerrainLayer {
     canvas.width = canvas.height = 256;
     const src = Math.min(level, MAX_LEVEL), d = level - src;
     const pr = row >> d, pc = col >> d, oy = row - (pr << d), ox = col - (pc << d), sc = 1 / (1 << d);
-    // close up, colours come from a 4× coarser grid: flat land then shows its broad low and high
-    // areas instead of the speckle of single buildings and trees (shading keeps the full detail)
-    const cs = level >= 10 ? Math.max(0, src - 2) : src, cd = level - cs;
-    const cr = row >> cd, cc = col >> cd, coy = row - (cr << cd), cox = col - (cc << cd), csc = 1 / (1 << cd);
-    const [g, gc] = await Promise.all([this.grid(src, pr, pc), cs === src ? null : this.grid(cs, cr, cc)]);
+    const g = await this.grid(src, pr, pc);
     if (!g) return canvas;
-    const gcol = gc ?? g;
+    // close up, colours come from the grid averaged over a few points: flat land then shows its broad
+    // low and high areas instead of the speckle of single buildings and trees (shading keeps the detail)
+    const gcol = level >= 10 ? softened(g) : g;
     const s = this.settings;
     const fitMode = s.colours === 'fit';
     const lo = this.fit.lo, span = Math.max(1, this.fit.hi - this.fit.lo);
@@ -168,13 +187,9 @@ export class TerrainLayer {
     // positions of pixel centres and pixel edges inside the source tile
     const uc = new Float64Array(256), ue = new Float64Array(257);
     const vc = new Float64Array(256), ve = new Float64Array(257);
-    const ucc = new Float64Array(256), vcc = new Float64Array(256); // the same centres in the colour grid
     for (let i = 0; i < 257; i++) {
       ue[i] = (ox + i / 256) * sc; ve[i] = (oy + i / 256) * sc;
-      if (i < 256) {
-        uc[i] = (ox + (i + 0.5) / 256) * sc; vc[i] = (oy + (i + 0.5) / 256) * sc;
-        ucc[i] = gc ? (cox + (i + 0.5) / 256) * csc : uc[i]; vcc[i] = gc ? (coy + (i + 0.5) / 256) * csc : vc[i];
-      }
+      if (i < 256) { uc[i] = (ox + (i + 0.5) / 256) * sc; vc[i] = (oy + (i + 0.5) / 256) * sc; }
     }
     const img = new ImageData(256, 256);
     const out = img.data;
@@ -186,7 +201,7 @@ export class TerrainLayer {
         if (e !== e) continue;
         const o = (y * 256 + x) * 4;
         const eL = at(g, ue[x], vc[y]), eR = at(g, ue[x + 1], vc[y]), eT = at(g, uc[x], ve[y]), eB = at(g, uc[x], ve[y + 1]);
-        let h = gcol === g ? e : at(gcol, ucc[x], vcc[y]);
+        let h = gcol === g ? e : at(gcol, uc[x], vc[y]);
         if (h !== h) h = e;
         if ((e <= SEA) !== (h <= SEA)) h = e; // keep coastlines sharp
         if (h <= SEA) {
@@ -214,7 +229,8 @@ export class TerrainLayer {
     const v = this.view, ext = v.extent;
     if (!ext || !v.width) return;
     const seq = ++this.statsSeq;
-    let z = Math.max(0, Math.min(MAX_LEVEL, Math.round(v.zoom) - 1));
+    // the same tile level the map draws, so the numbers match the colours
+    let z = Math.max(0, Math.min(MAX_LEVEL, Math.round(v.zoom)));
     let x0 = 0, x1 = 0, y0 = 0, y1 = 0;
     const toTiles = () => {
       const tw = (2 * HALF) / 2 ** z;
@@ -222,7 +238,7 @@ export class TerrainLayer {
       y0 = Math.max(0, Math.floor((HALF - ext.ymax) / tw)); y1 = Math.min(2 ** z - 1, Math.floor((HALF - ext.ymin) / tw));
     };
     toTiles();
-    while ((x1 - x0 + 1) * (y1 - y0 + 1) > 12 && z > 0) { z--; toTiles(); }
+    while ((x1 - x0 + 1) * (y1 - y0 + 1) > 20 && z > 0) { z--; toTiles(); }
     const tw = (2 * HALF) / 2 ** z;
     const sample: number[] = [];
     let min = Infinity, max = -Infinity;
@@ -233,7 +249,7 @@ export class TerrainLayer {
       for (let j = 2; j < 256; j += 4) for (let i = 2; i < 256; i += 4) {
         const mx = -HALF + (tx + i / 256) * tw, my = HALF - (ty + j / 256) * tw;
         if (mx < ext.xmin || mx > ext.xmax || my < ext.ymin || my > ext.ymax) continue;
-        const h = TerrainLayer.at(g, i / 256, j / 256);
+        const h = TerrainLayer.at(z >= 10 ? softened(g) : g, i / 256, j / 256);
         if (!(h > SEA)) continue;
         sample.push(h);
         if (h < min) min = h;
