@@ -11,6 +11,7 @@ import MediaLayer from '@arcgis/core/layers/MediaLayer.js';
 import Polygon from '@arcgis/core/geometry/Polygon.js';
 import Polyline from '@arcgis/core/geometry/Polyline.js';
 import Point from '@arcgis/core/geometry/Point.js';
+import Extent from '@arcgis/core/geometry/Extent.js';
 import Graphic from '@arcgis/core/Graphic.js';
 import SketchViewModel from '@arcgis/core/widgets/Sketch/SketchViewModel.js';
 import Swipe from '@arcgis/core/widgets/Swipe.js';
@@ -653,7 +654,7 @@ export class Maps {
 
   /** Bangkok (the simulated area) or the whole of Thailand. */
   zoomTo(where: 'bangkok' | 'thailand') {
-    const target = where === 'thailand' ? { center: [100.9, 13.2], zoom: 6 } : { center: [100.6, 13.76], zoom: 11 };
+    const target = where === 'thailand' ? new Extent({ xmin: 97.3, ymin: 5.6, xmax: 105.7, ymax: 20.5, spatialReference: WGS84 }) : { center: [100.6, 13.76], zoom: 11 };
     this.sim.goTo(target).then(() => this.syncFromSim()).catch(() => {});
   }
 
