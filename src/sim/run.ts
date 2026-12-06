@@ -11,7 +11,7 @@ import type { Scenario } from './presets.ts';
 import { GpuFloodEngine } from './gpu.ts';
 
 export interface LevelInfo {
-  name: 'city' | 'detail'; factor: Factor; sub: Sub; metres: number;
+  name: Level['name']; factor: Factor; sub: Sub; metres: number;
   fx0: number; fy0: number; nx: number; ny: number; M: number;
   lon0: number; lat1: number; cell: number; dx: number; dy: number;
 }

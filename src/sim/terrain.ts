@@ -4,7 +4,7 @@
 export interface Fine {
   nx: number;
   ny: number;
-  z: Int16Array; // ground height in cm above mean sea level
+  z: Int16Array | Int32Array; // ground height in cm above mean sea level
   d: Uint8Array; // district id (0 = outside Bangkok)
   w: Uint8Array; // bits 0-1 water class (1 drain, 2 canal, 3 river), 4 flood wall, 8 sea, 16 pond
   cf: Uint8Array; // share of nearby canals/drains (0..255), smoothed so every level sees the same total
