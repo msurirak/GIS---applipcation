@@ -43,6 +43,9 @@ export class SimClient {
   meta: GridMeta | null = null;
   result: RunResult | null = null;
   status: RunStatus = { running: false, phase: 'loading', share: 0, elapsed: 0 };
+  /** where runs are simulated: the graphics card or the CPU */
+  engine: 'gpu' | 'cpu' = 'cpu';
+  private tests = new Map<number, (r: unknown) => void>();
   /** frames the render worker already has for the current run */
   available = { run: 0, frames: 0, done: false };
   private worker: Worker;
@@ -145,6 +148,12 @@ export class SimClient {
 
   private activeId = 0;
   private send(m: WorkerIn) { this.worker.postMessage(m); }
+
+  /** Runs a scenario on the CPU and on the graphics card and compares them (for checking the GPU engine). */
+  selfTest(scenario: Extract<WorkerIn, { type: 'selftest' }>['scenario'], area: Extract<WorkerIn, { type: 'selftest' }>['area'], frames = 24): Promise<unknown> {
+    const id = 1e6 + Math.floor(Math.random() * 1e6);
+    return new Promise((r) => { this.tests.set(id, r); this.send({ type: 'selftest', id, scenario, area, frames }); });
+  }
   private emit(kind: keyof SimClient['listeners']) { for (const f of this.listeners[kind]) f(); }
   private setStatus(s: RunStatus) { this.status = s; this.emit('status'); }
 
@@ -199,11 +208,13 @@ export class SimClient {
   private handle(m: WorkerOut) {
     if (m.type === 'ready') {
       this.meta = m.meta;
+      this.engine = m.engine;
       this.setStatus({ running: false, phase: 'idle', share: 0, elapsed: 0 });
       for (const r of this.readyResolvers) r(m.meta);
       this.readyResolvers = [];
       return;
     }
+    if (m.type === 'selftest') { this.tests.get(m.id)?.(m.report); this.tests.delete(m.id); return; }
     if ('id' in m && m.id !== this.activeId && m.type !== 'error') return;
     switch (m.type) {
       case 'progress':
@@ -230,6 +241,7 @@ export class SimClient {
         const r = this.result;
         if (!r || r.id !== m.id) return;
         Object.assign(r, { done: true, summary: m.summary, elapsed: m.elapsed, steps: m.steps });
+        this.engine = m.engine;
         this.setStatus({ running: false, phase: 'done', share: 1, elapsed: m.elapsed });
         this.emit('done');
         break;
