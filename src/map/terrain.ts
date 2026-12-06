@@ -5,7 +5,6 @@
 import BaseTileLayer from '@arcgis/core/layers/BaseTileLayer.js';
 import ElevationLayer from '@arcgis/core/layers/ElevationLayer.js';
 import WebTileLayer from '@arcgis/core/layers/WebTileLayer.js';
-import Point from '@arcgis/core/geometry/Point.js';
 import type MapView from '@arcgis/core/views/MapView.js';
 import * as reactiveUtils from '@arcgis/core/core/reactiveUtils.js';
 
@@ -271,12 +270,8 @@ export class TerrainLayer {
   // ---------------------------------------------------------------- reading heights
   /** Height (m above sea level) at a point. */
   async heightAt(lon: number, lat: number): Promise<number | null> {
-    try {
-      const r = await this.elevation.queryElevation(new Point({ longitude: lon, latitude: lat }), { demResolution: 'finest-contiguous', noDataValue: NODATA });
-      const z = (r.geometry as Point).z;
-      if (typeof z === 'number' && z > NODATA + 1) return z;
-    } catch { /* fall back to the tiles */ }
-    const z = 15, fx = lonToX(lon, z), fy = latToY(lat, z);
+    // one elevation tile (about 10 m detail), usually already loaded for the map
+    const z = 14, fx = lonToX(lon, z), fy = latToY(lat, z);
     const g = await this.grid(z, Math.floor(fy), Math.floor(fx));
     if (!g) return null;
     const h = TerrainLayer.at(g, fx - Math.floor(fx), fy - Math.floor(fy));
