@@ -22,6 +22,8 @@ const WGS84 = { wkid: 4326 };
 
 export type ExtraKey = 'bmaPumps' | 'bmaGates' | 'bmaPonds' | 'bmaTunnels' | 'bmaPipes' | 'bmaCanals' | 'bmaGauges' | 'bmaWeak' | 'traffy' | 'pastFlood'
   | 'twLevels' | 'twRain' | 'osmRivers' | 'thPumps';
+/** The monitoring-station layers (live water level and rain), which Terrain mode can show. */
+export const MONITOR_KEYS: ExtraKey[] = ['twLevels', 'twRain', 'bmaGauges'];
 
 export const EXTRA_GROUPS: { en: string; th: string; items: { key: ExtraKey; en: string; th: string }[] }[] = [
   {
@@ -144,6 +146,30 @@ export class ExtraLayers {
 
   // ---------------------------------------------------------------- visibility
   isOn(key: ExtraKey) { return !!this.layers.get(key)?.visible; }
+
+  /** Copies of the monitoring-station layers on a second map (the left map when it shows terrain). */
+  private mirrors = new Map<ExtraKey, GraphicsLayer>();
+  setMirror(view: MapView | null) {
+    for (const key of MONITOR_KEYS) {
+      const src = this.layers.get(key);
+      const want = !!view && src instanceof GraphicsLayer && src.visible;
+      let m = this.mirrors.get(key);
+      if (!want) { if (m) m.visible = false; continue; }
+      if (!m) {
+        const copy = new GraphicsLayer({ title: `${key} (copy)` });
+        const source = src as GraphicsLayer;
+        let timer = 0;
+        const sync = () => { clearTimeout(timer); timer = window.setTimeout(() => { copy.removeAll(); copy.addMany(source.graphics.toArray().map((g) => g.clone())); }, 150); };
+        source.graphics.on('change', sync);
+        sync();
+        view!.map!.add(copy);
+        this.mirrors.set(key, copy);
+        m = copy;
+      }
+      m.visible = true;
+    }
+  }
+  mirrorHittable() { return [...this.mirrors.values()].filter((m) => m.visible); }
 
   setVisible(key: ExtraKey, on: boolean) {
     let l = this.layers.get(key);

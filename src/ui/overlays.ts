@@ -1,7 +1,8 @@
 // Things that float over the maps: legend, layer list, click inspector, mode hint and the real-event card.
 import { h, svg, ICONS } from './dom.ts';
 import { t, pick, type Key } from '../i18n.ts';
-import { state, emit } from '../store.ts';
+import { state, emit, compareNow } from '../store.ts';
+import { updateTerrainStations } from './terrain-panel.ts';
 import { type Ctx, districtName, fmt, fmtDepth, fmtHours } from '../ctx.ts';
 import { GROUND_STOPS, GROUND_TICKS } from '../render/flood-render.ts';
 import { DEPTH_STOPS, DEPTH_TICKS, DURATION_STOPS, DURATION_TICKS, START_STOPS, START_TICKS, SHARE_STOPS, SEVERITY_COLORS, causeCss, gradientCss } from '../colors.ts';
@@ -28,6 +29,8 @@ let paintToggle: { moving: () => boolean; toggle: () => void } | null = null;
 export const setPaintToggle = (p: { moving: () => boolean; toggle: () => void }) => { paintToggle = p; };
 let compareSetter: ((m: 'swipe' | 'side' | 'off') => void) | null = null;
 export const setCompareSetter = (fn: (m: 'swipe' | 'side' | 'off') => void) => { compareSetter = fn; };
+/** Switch between Split, Swipe and Off (Terrain mode keeps its own choice). */
+export const chooseView = (m: 'swipe' | 'side' | 'off') => compareSetter?.(m);
 export const setSimpleNext = (fn: () => void) => { simpleNext = fn; };
 let realCardMin = typeof innerWidth !== 'undefined' && innerWidth < 1100;
 
@@ -37,7 +40,7 @@ export function initOverlays(c: Ctx) {
   renderLegend();
   renderModeHint();
   renderRealCard();
-  ctx.maps.extra.onStatus = () => { if (layersOpen) renderLayers(); };
+  ctx.maps.extra.onStatus = () => { if (layersOpen) renderLayers(); if (state.terrain) updateTerrainStations(); };
 }
 
 export function renderLegend() {
@@ -119,7 +122,7 @@ export function renderLayers() {
     ['risk', 'layers.risk'], ['subdistrict', 'layers.subdistrict'], ['flood2011', 'layers.flood2011'],
   ];
   const cmp = (['swipe', 'side', 'off'] as const).map((m) => {
-    const input = h('input', { type: 'radio', name: 'cmp', checked: state.compare === m });
+    const input = h('input', { type: 'radio', name: 'cmp', checked: compareNow() === m });
     input.addEventListener('change', () => { compareSetter?.(m); renderLayers(); });
     return h('label', { class: 'cmp-only' }, input, t(`cmp.${m}` as Key));
   });
@@ -127,7 +130,7 @@ export function renderLayers() {
   const extra = EXTRA_GROUPS.flatMap((g) => [h('div', { class: 'grp' }, pick(g)), ...g.items.map((it) => {
     const on = !!state.extra[it.key];
     const input = h('input', { type: 'checkbox', checked: on });
-    input.addEventListener('change', () => { state.extra[it.key] = input.checked; ex.setVisible(it.key, input.checked); renderLayers(); });
+    input.addEventListener('change', () => { state.extra[it.key] = input.checked; ex.setVisible(it.key, input.checked); ctx.maps.refreshMirrors(); renderLayers(); });
     const st = ex.status.get(it.key);
     const stEl = on && st ? h('small', { class: `st ${st.state}` }, st.state === 'loading' ? Lx('loading…', 'กำลังโหลด…') : st.text || '') : null;
     return h('label', { class: 'x' }, input, h('span', null, pick(it), stEl));
@@ -263,7 +266,8 @@ function showTerrainCard(hit: MapHit) {
 
 export function showInspector(hit: MapHit) {
   if (hit.card) { inspectSeq++; showCard(hit.card, hit); return; }
-  if (hit.side === 'left') { showTerrainCard(hit); return; }
+  // the left map, or the terrain side of the Swipe line, or the terrain-only view: the height of the ground
+  if (hit.side === 'left' || (!hit.pumpId && !hit.tunnelId && ctx.maps.terrainAt(hit.screen.x))) { showTerrainCard(hit); return; }
   const el = document.getElementById('inspector')!;
   const r = ctx.client.result;
   const s = state.scenario;
