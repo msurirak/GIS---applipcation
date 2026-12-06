@@ -366,10 +366,12 @@ async function readOsm() {
 // ---------------------------------------------------------------- putting it together
 let memo = null;
 export function buildThailandPumps() {
-  if (memo && Date.now() - memo.t < 6 * 3600e3) return memo.v;
+  if (memo && Date.now() - memo.t < memo.ttl) return memo.v;
   const v = build();
-  memo = { t: Date.now(), v };
-  v.catch(() => { memo = null; });
+  memo = { t: Date.now(), v, ttl: 6 * 3600e3 };
+  const mine = memo;
+  // a source that did not answer is tried again within the hour
+  v.then((out) => { if (!out.complete) mine.ttl = 3600e3; }, () => { if (memo === mine) memo = null; });
   return v;
 }
 

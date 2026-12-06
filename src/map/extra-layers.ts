@@ -116,6 +116,10 @@ export const PUMP_KINDS: Record<string, { en: string; th: string; color: [number
   wastewater: { en: 'Wastewater pumping station', th: 'สถานีสูบน้ำเสีย', color: [120, 53, 15] },
   other: { en: 'Pumping station (use not stated)', th: 'สถานีสูบน้ำ (ไม่ระบุการใช้งาน)', color: [71, 85, 105] },
 };
+const NOTE_TH: Record<string, string> = {
+  'coordinates in the source did not match its subdistrict, so the subdistrict centre is used': 'พิกัดในแหล่งข้อมูลไม่ตรงกับตำบลที่ระบุ จึงใช้กลางตำบลแทน',
+  'coordinates in the source were outside Thailand': 'พิกัดในแหล่งข้อมูลอยู่นอกประเทศไทย',
+};
 const LOC_TEXT: Record<string, { en: string; th: string }> = {
   exact: { en: 'Exact, from the source', th: 'ตำแหน่งจริงจากแหล่งข้อมูล' },
   tambon: { en: 'Subdistrict centre (no coordinates in the source)', th: 'กลางตำบล (แหล่งข้อมูลไม่มีพิกัด)' },
@@ -702,7 +706,7 @@ export class ExtraLayers {
     if (r.status) rows.push({ k: L('Status', 'สถานะ'), v: r.status, tag: 'observed' });
     const src = this.thSources.get(r.src);
     const notes = [
-      r.note ? L(`Note: ${r.note}.`, `หมายเหตุ: ${r.note}`) : '',
+      r.note ? L(`Note: ${r.note}.`, `หมายเหตุ: ${NOTE_TH[r.note] || r.note}`) : '',
       r.loc !== 'exact' && !r.count ? L('The source gives the place by name only, so the marker sits at that area\'s centre, not at the station.', 'แหล่งข้อมูลระบุเพียงชื่อพื้นที่ หมุดจึงอยู่กลางพื้นที่นั้น ไม่ใช่ที่ตั้งจริงของสถานี') : '',
       r.count ? L('The source gives only how many stations there are here.', 'แหล่งข้อมูลระบุเพียงจำนวนสถานีในพื้นที่นี้') : '',
       !r.cap && !r.count ? L('No pumping rate is published for this station.', 'ไม่มีข้อมูลอัตราสูบของสถานีนี้') : '',
