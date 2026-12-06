@@ -93,6 +93,10 @@ Full list of sources, fields, gaps and limitations: [docs/data-sources.md](docs/
 
 **Two levels at once (`run.ts`):** the whole city always runs at 180 m. With a detailed area, the city level runs a few minutes ahead and holds its **water level** (not depth) along the edge of the detailed level, so higher ground at the edge gets less water and lower ground more.
 
+**On the graphics card (`gpu.ts`):** where the browser has WebGPU (current Chrome and Edge; Safari and Firefox are adding it), the same engine runs on the graphics card. Every time step (flow across faces, water balance, rain and soaking, drains, flood timing and causes) and the once-a-minute canal update for every district run there; the page only reads back a few numbers every few simulated minutes and the water for each saved moment. Without WebGPU, or if the graphics card reports any problem, runs use the processor as before. The timeline says which one finished the run.
+
+**Fine cells built ahead:** a level's fine cells (fill tables and face heights) only depend on its area, the flood-wall height and the street concentration. The city level is built as soon as the terrain has loaded and put on the graphics card, and built levels are kept between runs (up to 1.2 million cells), so changing the rain, drains or river starts the next run at once.
+
 **Drawing (`src/render/`):** a separate worker draws the water: depth at a 30 m pixel = the cell's water level minus that pixel's ground. Ponds get the height of their banks, so a flood that tops them is drawn across them. Only the part of the map on screen is drawn, at screen resolution.
 
 ### Checks
@@ -105,6 +109,8 @@ Full list of sources, fields, gaps and limitations: [docs/data-sources.md](docs/
 - water on land spikes unrealistically (more than 2.5 m in the top 0.1% of cells)
 - the levels of detail disagree by more than 40% (or 4 points) on any district's flooded share
 - a saved run does not reopen exactly (every water level and figure)
+
+`npm run test:gpu` runs the same storms on the processor and on the graphics card (in Node through Google's Dawn: `npm i --no-save webgpu`; on a machine without a graphics card the Mesa "lavapipe" Vulkan driver works) and fails unless they agree: the same rain, drains and pumping (within 2% of the rain), water conserved, the same number of flooded cells (within 5%), 95% of cells' highest water level within 5 cm, every district's peak flooded share within 1.5 points, the deepest water within 10 cm and each cause's share within 5 points. On 7 December 2026 all four checks passed (whole city at 180 m, extreme storm with the river over the walls, 60 m detail, 15 m detail); the largest district difference was 0.06 points.
 
 ### Match with the real event
 
@@ -140,6 +146,7 @@ The September 2026 comparison (`src/data/sept2026.ts`) is a simplified reconstru
 data/                raw downloaded data
 scripts/build-data.mjs   data → simulation grids and map layers (public/sim)
 scripts/test-engine.mjs  headless engine checks on every preset (fails on errors)
+scripts/test-gpu.mjs     graphics-card engine against the processor engine (fails if they disagree)
 scripts/calibrate.mjs    scores settings against the September 2026 reports
 scripts/preview-grid.mjs draws the 30 m ground to a PNG for checking
 src/sim/             terrain pack, levels of detail, engine, runs, presets, worker
