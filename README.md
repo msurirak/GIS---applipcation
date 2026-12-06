@@ -49,12 +49,12 @@ The header switches between **Simple**, **Pro** and **Engine** mode.
 ### Data layers, pinned cards and the Data tab
 
 - **Layers → Bangkok · official BMA data:** pumping stations with their rated capacity, floodgates (BMA and RID), retention ponds and monkey cheeks with storage volume, drainage tunnels and flood walls, the BMA canal register, 81,000 drain pipes with sizes (zoom in), rain, canal-level, flow and road-flood gauges, flood weak points, the 22,082 Traffy flood reports from 25 Sep 2026 (heat map) and districts coloured by reports per km². These are read live from the BMA GIS server.
-- **Layers → Thailand · live and open data:** water level at about 800 river and canal stations (coloured by how full the river is), rain in the last 24 hours at about 5,000 gauges (ThaiWater), rivers and canals and pumping stations from OpenStreetMap. **Go to → Thailand** zooms out to the whole country. The flood simulation itself stays Bangkok-only.
+- **Layers → Thailand · live and open data:** every pumping station open data lists (about 1,200 official stations in 25 provinces, from 18 provincial catalogues, BMA and RID, plus OpenStreetMap; each with its details), water level at about 800 river and canal stations (coloured by how full the river is), rain in the last 24 hours at about 5,000 gauges (ThaiWater), and rivers and canals from OpenStreetMap. **Go to → Thailand** zooms out to the whole country. The flood simulation itself stays Bangkok-only.
 - **Click anything** for a card. Numbers are tagged *measured*, *worked out* or *model*. **Pin** keeps a card open (Shift+click pins straight away); pinned cards show what was measured there next to the simulated depth, timing and cause at the same spot, and follow the timeline.
 - A Chao Phraya water-level card has **Use … m as the river level**, which feeds the measured level into the next run.
-- **Data tab (Pro):** the fullest rivers in Thailand now, Bangkok districts ranked by past flooding and drainage (reports per km², BMA risk and weak points, pipes per km², pump capacity, and the simulated flooded share with its rank agreement), measured river level and rain to start a run from, and the sources.
+- **Data tab (Pro):** pumping stations across Thailand (search, count per province, sources), the fullest rivers in Thailand now, Bangkok districts ranked by past flooding and drainage (reports per km², BMA risk and weak points, pipes per km², pump capacity, and the simulated flooded share with its rank agreement), measured river level and rain to start a run from, and the sources.
 - Optional: put a free GISTDA API key in `VITE_GISTDA_API_KEY` (in `.env` or the Vercel project settings) to show flood recurrence 2011–2023 at any clicked point in Thailand.
-- `?layers=twLevels,bmaPumps&view=thailand` in the address switches layers on and zooms out, for sharing a view.
+- `?layers=thPumps,twLevels&view=thailand` in the address switches layers on and zooms out, for sharing a view.
 
 Full list of sources, fields, gaps and limitations: [docs/data-sources.md](docs/data-sources.md).
 

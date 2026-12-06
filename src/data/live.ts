@@ -122,41 +122,26 @@ export function loadRain24h(): Promise<RainStation[]> {
   });
 }
 
-// ---------------------------------------------------------------- OpenStreetMap pumping stations (Overpass)
-export interface OsmPump { id: string; lon: number; lat: number; name: string; nameEn: string; kind: string; operator: string; capacity: string }
-const OSM_KEY = 'bfs.osmPumps.v1';
-const WEEK = 7 * 24 * 3600e3;
+// ---------------------------------------------------------------- every pumping station in Thailand (api/thailand-pumps.js)
+export interface ThPumpProps {
+  name: string; kind: string; src: string; loc: 'exact' | 'tambon' | 'amphoe' | 'province'; note?: string; count?: number;
+  agency?: string; operator?: string; project?: string; system?: string;
+  prov?: string; provEn?: string; pcode?: string; amp?: string; ampEn?: string; tam?: string; tamEn?: string; village?: string; moo?: string;
+  cap?: number; capText?: string; pumps?: number; pumpType?: string; size?: string; motor?: number; area?: number; households?: number; people?: number;
+  source?: string; bank?: string; year?: number; cost?: number; transfer?: string; status?: string; osm?: string; raw?: Record<string, string>;
+}
+export interface ThPumpSource { id: string; title: string; org: string; page: string; kind: 'official' | 'volunteer'; records: number; ok: boolean; error?: string }
+export interface ThPumpProvince { pcode: string; th: string; en: string; lon: number; lat: number; stations: number; exact: number; approx: number; osm: number; sources: string[] }
+export interface ThPumps { generated: string; complete: boolean; sources: ThPumpSource[]; provinces: ThPumpProvince[]; features: { geometry: { coordinates: [number, number] }; properties: ThPumpProps }[] }
 
-/** Every man_made=pumping_station in and around Thailand. Kept in the browser for a week, because the
- *  public Overpass servers are shared and often busy. */
-export function loadOsmPumps(): Promise<OsmPump[]> {
-  return cached('osm-pumps', 3600e3, async () => {
-    try {
-      const c = JSON.parse(localStorage.getItem(OSM_KEY) || 'null') as { t: number; items: OsmPump[] } | null;
-      if (c && Date.now() - c.t < WEEK && c.items?.length) return c.items;
-    } catch { /* storage unavailable */ }
-    const q = '[out:json][timeout:90][bbox:5.6,97.3,20.5,105.7];nwr["man_made"="pumping_station"];out center tags;';
-    let lastErr: unknown = null;
-    for (const server of OVERPASS) {
-      try {
-        const j = await getJSON<{ elements?: { type: string; id: number; lat?: number; lon?: number; center?: { lat: number; lon: number }; tags?: Record<string, string> }[] }>(server, {
-          method: 'POST', body: `data=${encodeURIComponent(q)}`, headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, timeoutMs: 100000,
-        });
-        if (!j.elements) throw new Error('busy');
-        const items: OsmPump[] = [];
-        for (const e of j.elements) {
-          const lat = e.lat ?? e.center?.lat, lon = e.lon ?? e.center?.lon;
-          if (lat == null || lon == null) continue;
-          const tg = e.tags || {};
-          const cap = Object.entries(tg).filter(([k]) => /capacity|flow|rate/.test(k)).map(([k, v]) => `${k}=${v}`).join('; ');
-          items.push({ id: `${e.type}/${e.id}`, lon, lat, name: tg.name || tg['name:th'] || '', nameEn: tg['name:en'] || '', kind: tg.pumping_station || tg.substance || '', operator: tg.operator || '', capacity: cap });
-        }
-        try { localStorage.setItem(OSM_KEY, JSON.stringify({ t: Date.now(), items })); } catch { /* too big or unavailable */ }
-        return items;
-      } catch (e) { lastErr = e; }
+/** Pumping stations across Thailand: served by the site's own /api/thailand-pumps (falls back to a file made by `npm run pumps`). */
+export function loadThaiPumps(): Promise<ThPumps> {
+  return cached('th-pumps', 3600e3, async () => {
+    const base = import.meta.env.BASE_URL;
+    try { return await getJSON<ThPumps>(`${base}api/thailand-pumps`, { timeoutMs: 130000 }); }
+    catch (e) {
+      try { return await getJSON<ThPumps>(`${base}thailand/pumps.json`, { timeoutMs: 30000 }); } catch { throw e; }
     }
-    console.warn('Overpass:', lastErr);
-    throw new Error('the public OpenStreetMap servers are busy right now; switch the layer off and on again later');
   });
 }
 

@@ -7,7 +7,7 @@ import { state, emit } from '../store.ts';
 import { type Ctx, districtName, fmt } from '../ctx.ts';
 import { sec, renderPanel } from './panels.ts';
 import { showInspector } from './overlays.ts';
-import { levelColor, levelText, type InfoCard } from '../map/extra-layers.ts';
+import { levelColor, levelText, PUMP_KINDS, type InfoCard } from '../map/extra-layers.ts';
 import { hasGistda, type WaterLevelStation } from '../data/live.ts';
 import { observed24h, fieldGrid } from '../data/rain-pattern.ts';
 import { newZoneId } from '../sim/presets.ts';
@@ -56,7 +56,60 @@ function showLayer(key: Parameters<Ctx['maps']['extra']['setVisible']>[0]) {
 }
 
 export function dataPanel(): HTMLElement {
-  return h('div', null, riversNow(), districtsSection(), measuredSection(), sourcesSection());
+  return h('div', null, pumpsSection(), riversNow(), districtsSection(), measuredSection(), sourcesSection());
+}
+
+// ---------------------------------------------------------------- Thailand: every pumping station open data lists
+let pumpQuery = '';
+let pumpProvSort: 'stations' | 'name' = 'stations';
+function pumpsSection() {
+  const body = h('div', null, h('p', { class: 'note' }, L('Collecting pumping stations from provincial open data, BMA and OpenStreetMap (up to a minute the first time each day)…', 'กำลังรวบรวมสถานีสูบน้ำจากข้อมูลเปิดของจังหวัด กทม. และ OpenStreetMap (ครั้งแรกของวันอาจใช้เวลาถึง 1 นาที)…')));
+  ctx.maps.extra.thPumps().then((d) => {
+    const ex = ctx.maps.extra;
+    const list = d.features.map((f) => ({ ...f.properties, lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1] }));
+    const official = d.provinces.reduce((a, p) => a + p.stations, 0), exact = d.provinces.reduce((a, p) => a + p.exact, 0);
+    const osm = d.provinces.reduce((a, p) => a + p.osm, 0);
+    const covered = d.provinces.filter((p) => p.stations);
+    const missing = d.provinces.filter((p) => !p.stations && !p.osm);
+    const stat = (k: string, v: string) => h('div', { class: 'stat' }, h('div', { class: 'k' }, k), h('div', { class: 'v' }, v));
+    // search by name, subdistrict, district or province
+    const results = h('ol', { class: 'rank' });
+    const search = h('input', { class: 'pump-search', type: 'search', value: pumpQuery, placeholder: L('Find a station, subdistrict, district or province…', 'ค้นหาสถานี ตำบล อำเภอ หรือจังหวัด…'), 'aria-label': L('Find a pumping station', 'ค้นหาสถานีสูบน้ำ') });
+    const showResults = () => {
+      const q = pumpQuery.trim().toLowerCase();
+      if (q.length < 2) { results.replaceChildren(); return; }
+      const hits = list.filter((r) => [r.name, r.tam, r.tamEn, r.amp, r.ampEn, r.prov, r.provEn, r.village].some((x) => x && x.toLowerCase().includes(q))).slice(0, 12);
+      results.replaceChildren(...(hits.length ? hits.map((r) => h('li', null, h('button', { type: 'button', class: 'linkish', onclick: () => { showLayer('thPumps'); focusCard(ex.thPumpCard(r), 13); } },
+        h('span', { class: 'dot', style: `background:rgb(${(PUMP_KINDS[r.kind] || PUMP_KINDS.other).color.join(',')})` }),
+        h('span', { class: 'nm' }, `${r.name} · ${[r.tam, r.amp, r.prov].filter(Boolean).join(', ')}`), h('span', { class: 'vv' }, r.cap ? `${fmt(r.cap, 1)} m³/s` : '')))) : [h('li', { class: 'note' }, L('Nothing found.', 'ไม่พบ'))]));
+    };
+    search.addEventListener('input', () => { pumpQuery = search.value; showResults(); });
+    showResults();
+    const rows = [...d.provinces].filter((p) => p.stations || p.osm).sort((a, b) => (pumpProvSort === 'name' ? (pick(a) || a.en).localeCompare(pick(b) || b.en) : b.stations + b.osm - (a.stations + a.osm)));
+    const th = (k: typeof pumpProvSort, text: string) => h('th', null, h('button', { type: 'button', class: pumpProvSort === k ? 'on' : '', onclick: () => { pumpProvSort = k; renderPanel(); } }, text));
+    const table = h('table', { class: 'dtable' },
+      h('thead', null, h('tr', null, th('name', L('Province', 'จังหวัด')), th('stations', L('Official', 'ทางการ')), h('th', { title: L('Located exactly', 'มีพิกัดจริง') }, L('Exact', 'มีพิกัด')), h('th', null, 'OSM'))),
+      h('tbody', null, ...rows.map((p) => h('tr', { onclick: () => { showLayer('thPumps'); ctx.maps.sim.goTo({ center: [p.lon, p.lat], zoom: 9 }).catch(() => {}); } },
+        h('td', null, pick(p) || p.en), h('td', null, fmt(p.stations)), h('td', null, fmt(p.exact)), h('td', null, p.osm ? fmt(p.osm) : '–')))));
+    const kinds = [...new Set(list.map((r) => r.kind))];
+    body.replaceChildren(
+      h('div', { class: 'stats' }, stat(L('Official stations listed', 'สถานีทางการที่มีรายชื่อ'), fmt(official)), stat(L('Provinces with a list', 'จังหวัดที่มีรายชื่อ'), `${covered.length} / 77`),
+        stat(L('Placed exactly', 'มีพิกัดจริง'), fmt(exact)), stat(L('OpenStreetMap only', 'เฉพาะ OpenStreetMap'), fmt(osm))),
+      h('div', { class: 'pump-legend' }, ...kinds.map((k) => h('span', null, h('span', { class: 'dot', style: `background:rgb(${(PUMP_KINDS[k] || PUMP_KINDS.other).color.join(',')})` }), pick(PUMP_KINDS[k] || PUMP_KINDS.other)))),
+      h('div', { class: 'grid2', style: 'margin-bottom:8px' },
+        h('button', { class: 'btn small', type: 'button', onclick: () => { showLayer('thPumps'); ctx.maps.zoomTo('thailand'); } }, L('Show all on the map', 'แสดงทั้งหมดบนแผนที่')),
+        h('button', { class: 'btn small', type: 'button', onclick: () => showLayer('thPumps') }, L('Show layer only', 'เปิดชั้นข้อมูล'))),
+      search, results,
+      h('div', { class: 'dtable-wrap' }, table),
+      h('p', { class: 'help' }, L(
+        `No province publishes a full pumping-station register, and the Royal Irrigation Department has no open national list, so this is everything that open data gives: ${covered.length} provinces have an official list (most give a subdistrict, not coordinates). ${missing.length} provinces have none yet.`,
+        `ยังไม่มีทะเบียนสถานีสูบน้ำครบทั้งประเทศที่เปิดเผย และกรมชลประทานไม่มีรายชื่อระดับประเทศแบบข้อมูลเปิด ข้อมูลนี้จึงเป็นทั้งหมดที่หาได้จากข้อมูลเปิด: ${covered.length} จังหวัดมีรายชื่อทางการ (ส่วนใหญ่ระบุตำบล ไม่มีพิกัด) อีก ${missing.length} จังหวัดยังไม่มี`)),
+      h('details', { class: 'more' }, h('summary', null, L(`Provinces with no open list (${missing.length})`, `จังหวัดที่ยังไม่มีข้อมูลเปิด (${missing.length})`)), h('p', { class: 'note' }, missing.map((p) => pick(p) || p.en).join(', '))),
+      h('details', { class: 'more' }, h('summary', null, L(`Sources (${d.sources.length}) · updated ${d.generated.slice(0, 16).replace('T', ' ')} UTC`, `แหล่งข้อมูล (${d.sources.length}) · ปรับปรุง ${d.generated.slice(0, 16).replace('T', ' ')} UTC`)),
+        h('ul', { class: 'srcs' }, ...d.sources.map((x) => h('li', null, h('a', { href: x.page, target: '_blank', rel: 'noopener' }, x.title), ` · ${x.ok ? L(`${fmt(x.records)} records`, `${fmt(x.records)} รายการ`) : L(`did not answer (${x.error})`, `ไม่ตอบ (${x.error})`)}`)))),
+    );
+  }, (e) => body.replaceChildren(h('p', { class: 'note' }, L(`Could not collect the stations (${e.message}). The list is built by the site's server, so it is not available in \`npm run dev\` unless you run \`npm run pumps\` first.`, `รวบรวมข้อมูลสถานีไม่ได้ (${e.message})`))));
+  return sec(L('Pumping stations across Thailand', 'สถานีสูบน้ำทั่วประเทศ'), body);
 }
 
 // ---------------------------------------------------------------- Thailand: rivers now
@@ -204,7 +257,8 @@ function sourcesSection() {
     h('ul', { class: 'srcs' },
       li(a(PAGE.bmaGis, L('BMA GIS portal', 'ระบบ GIS กทม.')), L(': pumping stations, gates, ponds, tunnels, canals, 81,000 drain pipes, gauges, weak points, Traffy flood reports. Read live.', ': สถานีสูบน้ำ ประตูระบายน้ำ บึง อุโมงค์ คลอง ท่อระบายน้ำ 81,000 เส้น สถานีตรวจวัด จุดอ่อน และการแจ้งน้ำท่วม Traffy (อ่านสด)')),
       li(a(PAGE.thaiwater, 'ThaiWater (HII)'), L(': water level at about 800 stations and 24-hour rain at about 5,000 gauges across Thailand. Read live; 2025 annual rain for the typical pattern.', ': ระดับน้ำราว 800 สถานี และฝน 24 ชม. ราว 5,000 สถานีทั่วประเทศ (อ่านสด) และฝนรายปี 2568 สำหรับรูปแบบฝนปกติ')),
-      li(a(PAGE.osm, 'OpenStreetMap'), L(': rivers and canals across Thailand (Esri\'s OSM layer) and pumping stations (Overpass). Volunteer-made; not complete.', ': แม่น้ำและคลองทั่วประเทศ และสถานีสูบน้ำ (อาสาสมัคร ไม่ครบถ้วน)')),
+      li(L('Provincial open data (Government Data Catalog of each province, via data.go.th): official pumping-station lists for 18 provinces, combined with BMA and RID stations and OpenStreetMap by this site\'s server.', 'ข้อมูลเปิดของจังหวัด (ระบบบัญชีข้อมูลจังหวัด ผ่าน data.go.th): รายชื่อสถานีสูบน้ำทางการ 18 จังหวัด รวมกับข้อมูล กทม. กรมชลประทาน และ OpenStreetMap โดยเซิร์ฟเวอร์ของเว็บไซต์นี้')),
+      li(a(PAGE.osm, 'OpenStreetMap'), L(': rivers and canals across Thailand (Esri\'s OSM layer) and pumping stations. Volunteer-made; not complete.', ': แม่น้ำและคลองทั่วประเทศ และสถานีสูบน้ำ (อาสาสมัคร ไม่ครบถ้วน)')),
       li(a(PAGE.gistdaKey, 'GISTDA'), hasGistda() ? L(': flood recurrence 2011–2023 at any clicked point.', ': พื้นที่น้ำท่วมซ้ำซาก 2554–2566 ณ จุดที่คลิก') : L(': flood recurrence 2011–2023 needs a free API key (VITE_GISTDA_API_KEY); not set.', ': พื้นที่น้ำท่วมซ้ำซากต้องใช้ API key (VITE_GISTDA_API_KEY) ยังไม่ได้ตั้ง')),
       li(L('Not readable by other apps (linked instead): ', 'แอปอื่นอ่านไม่ได้ (ให้ลิงก์แทน): '), a(PAGE.bmaFlow, L('BMA canal flow', 'อัตราการไหลในคลอง กทม.')), ', ', a(PAGE.bmaMonkey, L('monkey-cheek storage now', 'ปริมาณน้ำในแก้มลิง')), ', ', a(PAGE.bmaNow, 'BMA NOW'), '.'),
     ),

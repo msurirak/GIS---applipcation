@@ -443,6 +443,7 @@ async function build() {
   }
   return {
     generated: new Date().toISOString(),
+    complete: sources.every((x) => x.ok),
     sources,
     provinces: [...byProv.values()].map((p) => ({ ...p, sources: [...p.sources] })),
     type: 'FeatureCollection', features: feats,

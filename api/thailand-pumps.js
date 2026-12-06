@@ -6,7 +6,8 @@ export default async function handler(req, res) {
   try {
     const out = await buildThailandPumps();
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
-    res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800');
+    // keep a full answer for a day; if a source was down, try again within the hour
+    res.setHeader('Cache-Control', out.complete ? 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800' : 'public, max-age=600, s-maxage=3600, stale-while-revalidate=86400');
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.status(200).send(JSON.stringify(out));
   } catch (e) {

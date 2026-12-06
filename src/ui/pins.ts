@@ -52,6 +52,9 @@ export function tagEl(tag: CardRow['tag']) {
 
 export const rowsEl = (rows: CardRow[]) => h('dl', { class: 'kv' }, ...rows.flatMap((r) => [h('dt', null, r.k), h('dd', null, r.v, tagEl(r.tag))]));
 
+/** Every field as the source gives it, folded away. */
+export const moreEl = (rows?: CardRow[]) => (rows?.length ? h('details', { class: 'more' }, h('summary', null, L(`All ${rows.length} fields in the source`, `ข้อมูลทั้งหมดจากแหล่ง (${rows.length} รายการ)`)), h('dl', { class: 'kv raw' }, ...rows.flatMap((r) => [h('dt', null, r.k), h('dd', null, r.v)]))) : null);
+
 function render() {
   layer.removeAll();
   pins.forEach((p, i) => {
@@ -78,6 +81,7 @@ function cardEl(p: Pin, i: number) {
       h('button', { class: 'icon', type: 'button', title: L('Zoom to', 'ซูมไปที่'), 'aria-label': L('Zoom to', 'ซูมไปที่'), onclick: () => ctx.maps.sim.goTo({ center: [c.lon, c.lat], zoom: Math.max(ctx.maps.sim.zoom, 14) }).catch(() => {}) }, svg('<circle cx="11" cy="11" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>', 14)),
       h('button', { class: 'icon', type: 'button', title: t('common.delete'), 'aria-label': t('common.delete'), onclick: () => { pins = pins.filter((x) => x !== p); render(); } }, svg(ICONS.close, 14))),
     c.rows.length ? rowsEl(c.rows) : null,
+    moreEl(c.more),
     h('div', { class: 'pin-sim' }, h('div', { class: 'lbl' }, L('Simulation here', 'แบบจำลอง ณ จุดนี้')), p.sim),
     c.action ? h('button', { class: 'btn small block', type: 'button', style: 'margin-top:6px', onclick: c.action.run }, c.action.label) : null,
     h('div', { class: 'src' }, c.source, c.link ? [' · ', h('a', { href: c.link.href, target: '_blank', rel: 'noopener' }, c.link.text)] : null),

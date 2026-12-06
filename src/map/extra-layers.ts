@@ -14,14 +14,14 @@ import { pick, getLang } from '../i18n.ts';
 import { fmt } from '../ctx.ts';
 import type { GridMeta } from '../sim/scenario.ts';
 import { BMA_DRAIN, BMA_GI, BMA_KAMLING, BMA_MONITOR, BMA_TRAFFY, OSM_WATERWAYS, PAGE } from '../data/sources.ts';
-import { arcQuery, arcStats, cached, getJSON, kmBetween, loadOsmPumps, loadRain24h, loadWaterLevels, type ArcFeature, type RainStation, type WaterLevelStation } from '../data/live.ts';
+import { arcQuery, arcStats, cached, getJSON, kmBetween, loadRain24h, loadThaiPumps, loadWaterLevels, type ArcFeature, type RainStation, type ThPumpProps, type WaterLevelStation } from '../data/live.ts';
 import { rainClass } from '../data/rain-pattern.ts';
 
 const L = (en: string, th: string) => pick({ en, th });
 const WGS84 = { wkid: 4326 };
 
 export type ExtraKey = 'bmaPumps' | 'bmaGates' | 'bmaPonds' | 'bmaTunnels' | 'bmaPipes' | 'bmaCanals' | 'bmaGauges' | 'bmaWeak' | 'traffy' | 'pastFlood'
-  | 'twLevels' | 'twRain' | 'osmRivers' | 'osmPumps';
+  | 'twLevels' | 'twRain' | 'osmRivers' | 'thPumps';
 
 export const EXTRA_GROUPS: { en: string; th: string; items: { key: ExtraKey; en: string; th: string }[] }[] = [
   {
@@ -40,10 +40,10 @@ export const EXTRA_GROUPS: { en: string; th: string; items: { key: ExtraKey; en:
   },
   {
     en: 'Thailand · live and open data', th: 'ทั่วประเทศ · ข้อมูลสดและข้อมูลเปิด', items: [
+      { key: 'thPumps', en: 'All pumping stations in Thailand (open data)', th: 'สถานีสูบน้ำทั่วประเทศ (ข้อมูลเปิด)' },
       { key: 'twLevels', en: 'River and canal water levels (live)', th: 'ระดับน้ำแม่น้ำ/คลอง (สด)' },
       { key: 'twRain', en: 'Rain, last 24 h (live)', th: 'ฝน 24 ชม. ล่าสุด (สด)' },
       { key: 'osmRivers', en: 'Rivers and canals (OpenStreetMap)', th: 'แม่น้ำและคลอง (OpenStreetMap)' },
-      { key: 'osmPumps', en: 'Pumping stations (OpenStreetMap)', th: 'สถานีสูบน้ำ (OpenStreetMap)' },
     ],
   },
 ];
@@ -52,6 +52,8 @@ export type Tag = 'observed' | 'derived' | 'model';
 export interface CardRow { k: string; v: string; tag?: Tag }
 export interface InfoCard {
   title: string; kind: string; rows: CardRow[]; source: string; lon: number; lat: number;
+  /** every field as the source gives it, shown folded away */
+  more?: CardRow[];
   link?: { href: string; text: string }; note?: string; action?: { label: string; run: () => void };
 }
 export interface LayerStatus { state: 'loading' | 'ok' | 'error'; text?: string }
@@ -66,7 +68,6 @@ interface GateRec { name: string; agency: 'BMA' | 'RID'; type: string; size: str
 interface PondRec { name: string; type: 'monkey' | 'pond' | 'tank'; m3: number | null; serves: string; district: string; owner: string; extra: string; srcs: string[]; lon: number; lat: number }
 interface LineRec { name: string; kind: 'tunnel' | 'wall' | 'weak'; rows: CardRow[]; lon: number; lat: number; src: string }
 interface GaugeRec { code: string; name: string; khet: string; kind: 'rain' | 'flow' | 'road' | 'canal'; lon: number; lat: number }
-interface OsmPumpRec { name: string; nameEn: string; kind: string; operator: string; capacity: string; id: string; lon: number; lat: number }
 
 const s = (v: unknown) => (v === null || v === undefined ? '' : String(v).trim());
 const n = (v: unknown) => { const x = typeof v === 'number' ? v : parseFloat(s(v).replace(/,/g, '')); return Number.isFinite(x) ? x : null; };
@@ -78,7 +79,6 @@ const geoXY = (g?: ArcFeature['geometry']): [number, number] | null => {
   if (p?.length) { const m = p[Math.floor(p.length / 2)]; return [m[0], m[1]]; }
   return null;
 };
-const inThailand = (lon: number, lat: number) => lon > 96 && lon < 107 && lat > 4 && lat < 22;
 
 /** ThaiWater colours for how full a river is (share of bank height). */
 export function levelColor(pct: number | null): [number, number, number] {
@@ -104,6 +104,24 @@ export function levelEffect(pct: number | null) {
   if (pct > 30) return L('Normal: there is room to take drainage water.', 'ปกติ ยังรับน้ำที่ระบายมาได้');
   return L('Low: plenty of room to take drainage water.', 'น้ำน้อย รับน้ำที่ระบายมาได้มาก');
 }
+
+/** Pumping-station types used by the nationwide layer. */
+export const PUMP_KINDS: Record<string, { en: string; th: string; color: [number, number, number] }> = {
+  drainage: { en: 'Flood drainage pumping station', th: 'สถานีสูบน้ำระบายน้ำท่วม', color: [2, 132, 199] },
+  irrigation: { en: 'Electric irrigation pumping station', th: 'สถานีสูบน้ำด้วยไฟฟ้า (ชลประทาน)', color: [22, 163, 74] },
+  gate: { en: 'Floodgate with pumps', th: 'ประตูระบายน้ำและสถานีสูบน้ำ', color: [124, 58, 237] },
+  mixed: { en: 'RID pumping station (irrigation and drainage)', th: 'สถานีสูบน้ำ กรมชลประทาน (ส่งน้ำและระบายน้ำ)', color: [192, 38, 211] },
+  mobile: { en: 'Mobile pump point', th: 'จุดติดตั้งเครื่องสูบน้ำ', color: [234, 88, 12] },
+  water: { en: 'Water-supply pumping station', th: 'สถานีสูบน้ำประปา', color: [100, 116, 139] },
+  wastewater: { en: 'Wastewater pumping station', th: 'สถานีสูบน้ำเสีย', color: [120, 53, 15] },
+  other: { en: 'Pumping station (use not stated)', th: 'สถานีสูบน้ำ (ไม่ระบุการใช้งาน)', color: [71, 85, 105] },
+};
+const LOC_TEXT: Record<string, { en: string; th: string }> = {
+  exact: { en: 'Exact, from the source', th: 'ตำแหน่งจริงจากแหล่งข้อมูล' },
+  tambon: { en: 'Subdistrict centre (no coordinates in the source)', th: 'กลางตำบล (แหล่งข้อมูลไม่มีพิกัด)' },
+  amphoe: { en: 'District centre (no coordinates in the source)', th: 'กลางอำเภอ (แหล่งข้อมูลไม่มีพิกัด)' },
+  province: { en: 'Province centre (the source gives no place)', th: 'กลางจังหวัด (แหล่งข้อมูลไม่ระบุที่ตั้ง)' },
+};
 
 export class ExtraLayers {
   layers = new Map<ExtraKey, GraphicsLayer | FeatureLayer | GroupLayer>();
@@ -165,7 +183,7 @@ export class ExtraLayers {
     const loaders: Record<string, (g: GraphicsLayer) => Promise<string>> = {
       bmaPumps: (x) => this.drawPumps(x), bmaGates: (x) => this.drawGates(x), bmaPonds: (x) => this.drawPonds(x), bmaTunnels: (x) => this.drawTunnels(x),
       bmaGauges: (x) => this.drawGauges(x), bmaWeak: (x) => this.drawWeak(x), pastFlood: (x) => this.drawPastFlood(x),
-      twLevels: (x) => this.drawLevels(x), twRain: (x) => this.drawRain(x), osmPumps: (x) => this.drawOsmPumps(x),
+      twLevels: (x) => this.drawLevels(x), twRain: (x) => this.drawRain(x), thPumps: (x) => this.drawThPumps(x),
     };
     loaders[key](g).then((text) => this.setStatus(key, { state: 'ok', text }), (e) => this.setStatus(key, { state: 'error', text: String((e as Error)?.message || e) }));
     return g;
@@ -629,28 +647,77 @@ export class ExtraLayers {
     };
   }
 
-  // ---------------------------------------------------------------- Thailand: OpenStreetMap pumping stations
-  private async drawOsmPumps(g: GraphicsLayer) {
-    const list = (await loadOsmPumps()).filter((p) => inThailand(p.lon, p.lat));
-    this.recs.set('osmPumps', list);
-    list.forEach((r, i) => g.add(new Graphic({
-      geometry: new Point({ longitude: r.lon, latitude: r.lat }),
-      symbol: { type: 'simple-marker', style: 'circle', size: 6, color: [168, 85, 247, 0.85], outline: { color: [255, 255, 255, 0.9], width: 0.6 } } as never,
-      attributes: { xk: 'osmPumps', xi: i },
-    })));
-    return L(`${list.length} mapped by volunteers (incomplete; no rates)`, `${list.length} แห่ง จากอาสาสมัคร (ไม่ครบ ไม่มีอัตราสูบ)`);
+  // ---------------------------------------------------------------- Thailand: every pumping station open data lists
+  private async drawThPumps(g: GraphicsLayer) {
+    const data = await this.thPumps();
+    const list = data.features.map((f) => ({ ...f.properties, lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1] }));
+    this.recs.set('thPumps', list);
+    list.forEach((r, i) => {
+      const c = PUMP_KINDS[r.kind]?.color || PUMP_KINDS.other.color;
+      const geometry = new Point({ longitude: r.lon, latitude: r.lat });
+      if (r.count) {
+        g.add(new Graphic({ geometry, symbol: { type: 'simple-marker', style: 'square', size: Math.min(26, 13 + Math.sqrt(r.count) * 2), color: [...c, 0.85], outline: { color: [255, 255, 255, 1], width: 1.2 } } as never, attributes: { xk: 'thPumps', xi: i } }));
+        g.add(new Graphic({ geometry, symbol: { type: 'text', text: String(r.count), color: [255, 255, 255, 1], yoffset: -3.5, font: { size: 9, weight: 'bold', family: 'sans-serif' } } as never, attributes: { xk: 'thPumps', xi: i } }));
+        return;
+      }
+      const exact = r.loc === 'exact';
+      const size = r.cap ? Math.min(20, 7 + Math.sqrt(r.cap) * 2) : exact ? 7 : 6.5;
+      g.add(new Graphic({
+        geometry,
+        symbol: { type: 'simple-marker', style: 'circle', size, color: exact ? [...c, 0.92] : [255, 255, 255, 0.92], outline: { color: [...c, 1], width: exact ? 1 : 2 } } as never,
+        attributes: { xk: 'thPumps', xi: i },
+      }));
+    });
+    const official = data.provinces.reduce((a, p) => a + p.stations, 0);
+    const provs = data.provinces.filter((p) => p.stations).length;
+    const osm = data.provinces.reduce((a, p) => a + p.osm, 0);
+    const down = data.sources.filter((x) => !x.ok).length;
+    return L(`${fmt(official)} official stations in ${provs} of 77 provinces${osm ? ` + ${osm} OpenStreetMap` : ''} · filled = exact place, hollow = subdistrict centre, square = count only${down ? ` · ${down} source(s) did not answer` : ''}`,
+      `สถานีทางการ ${fmt(official)} แห่ง ใน ${provs} จาก 77 จังหวัด${osm ? ` + OpenStreetMap ${osm}` : ''} · จุดทึบ = ตำแหน่งจริง จุดกลวง = กลางตำบล สี่เหลี่ยม = จำนวนเท่านั้น${down ? ` · ${down} แหล่งไม่ตอบ` : ''}`);
   }
 
-  private osmPumpCard(r: OsmPumpRec): InfoCard {
-    const rows: CardRow[] = [{ k: L('Kind', 'ชนิด'), v: r.kind || L('not tagged', 'ไม่ระบุ') }];
-    if (r.operator) rows.push({ k: L('Operator', 'ผู้ดูแล'), v: r.operator });
-    rows.push({ k: L('Capacity', 'อัตราสูบ'), v: r.capacity || L('not mapped', 'ไม่มีข้อมูล'), tag: r.capacity ? 'observed' : undefined });
+  thPumpCard(r: ThPumpProps & { lon: number; lat: number }): InfoCard {
+    const th = getLang() === 'th';
+    const kind = PUMP_KINDS[r.kind] || PUMP_KINDS.other;
+    const rows: CardRow[] = [{ k: L('Type', 'ประเภท'), v: pick(kind) }];
+    if (r.count) rows.push({ k: L('Stations', 'จำนวนสถานี'), v: fmt(r.count), tag: 'observed' });
+    const who = [r.agency, r.operator].filter(Boolean).join(' · ');
+    if (who) rows.push({ k: L('Run by', 'หน่วยงาน / ผู้ดูแล'), v: who });
+    if (r.project) rows.push({ k: L('Project', 'โครงการ'), v: r.project });
+    if (r.system) rows.push({ k: L('System', 'กลุ่มงาน'), v: r.system });
+    const place = [r.village ? `${r.village}${r.moo ? ` ${L('moo', 'หมู่')} ${r.moo}` : ''}` : '', th ? r.tam : r.tamEn || r.tam, th ? r.amp : r.ampEn || r.amp, th ? r.prov : r.provEn || r.prov].filter(Boolean).join(', ');
+    if (place) rows.push({ k: L('Where', 'ที่ตั้ง'), v: place });
+    rows.push({ k: L('Map position', 'ตำแหน่งบนแผนที่'), v: LOC_TEXT[r.loc] ? pick(LOC_TEXT[r.loc]) : r.loc, tag: r.loc === 'exact' ? 'observed' : 'derived' });
+    if (r.cap) rows.push({ k: L('Pumping rate', 'อัตราสูบ'), v: `${fmt(r.cap, r.cap < 10 ? 2 : 1)} m³/s${r.capText && !/^[\d.]+$/.test(r.capText) ? ` (${r.capText})` : ''}`, tag: 'observed' });
+    if (r.pumps) rows.push({ k: L('Pumps', 'จำนวนเครื่องสูบ'), v: fmt(r.pumps), tag: 'observed' });
+    if (r.pumpType || r.size) rows.push({ k: L('Pump type, size', 'ชนิด / ขนาดเครื่องสูบ'), v: [r.pumpType, r.size].filter(Boolean).join(' · '), tag: 'observed' });
+    if (r.motor) rows.push({ k: L('Motor', 'กำลังมอเตอร์'), v: `${fmt(r.motor)} kW`, tag: 'observed' });
+    if (r.area) rows.push({ k: L('Area served', 'พื้นที่รับประโยชน์'), v: `${fmt(r.area)} ${L('rai', 'ไร่')} (${fmt(r.area * 0.0016, 1)} km²)`, tag: 'observed' });
+    if (r.households) rows.push({ k: L('Households', 'ครัวเรือน'), v: fmt(r.households), tag: 'observed' });
+    if (r.people) rows.push({ k: L('People', 'ประชากร'), v: fmt(r.people), tag: 'observed' });
+    if (r.source || r.bank) rows.push({ k: L('Water from', 'แหล่งน้ำ'), v: [r.source, r.bank].filter(Boolean).join(' · ') });
+    if (r.year) rows.push({ k: L('Built', 'สร้างเสร็จ'), v: r.year > 2400 ? `${r.year} (${r.year - 543})` : String(r.year), tag: 'observed' });
+    if (r.cost) rows.push({ k: L('Construction cost', 'ค่าก่อสร้าง'), v: `${fmt(r.cost, 2)} ${L('million baht', 'ล้านบาท')}`, tag: 'observed' });
+    if (r.transfer) rows.push({ k: L('Handed over', 'การถ่ายโอน'), v: r.transfer });
+    if (r.status) rows.push({ k: L('Status', 'สถานะ'), v: r.status, tag: 'observed' });
+    const src = this.thSources.get(r.src);
+    const notes = [
+      r.note ? L(`Note: ${r.note}.`, `หมายเหตุ: ${r.note}`) : '',
+      r.loc !== 'exact' && !r.count ? L('The source gives the place by name only, so the marker sits at that area\'s centre, not at the station.', 'แหล่งข้อมูลระบุเพียงชื่อพื้นที่ หมุดจึงอยู่กลางพื้นที่นั้น ไม่ใช่ที่ตั้งจริงของสถานี') : '',
+      r.count ? L('The source gives only how many stations there are here.', 'แหล่งข้อมูลระบุเพียงจำนวนสถานีในพื้นที่นี้') : '',
+      !r.cap && !r.count ? L('No pumping rate is published for this station.', 'ไม่มีข้อมูลอัตราสูบของสถานีนี้') : '',
+    ].filter(Boolean).join(' ');
     return {
-      title: (getLang() === 'th' ? r.name : r.nameEn || r.name) || L('Pumping station', 'สถานีสูบน้ำ'), kind: 'osmPump', rows, lon: r.lon, lat: r.lat,
-      source: '© OpenStreetMap contributors (ODbL)', link: { href: `${PAGE.osm}${r.id}`, text: `OSM ${r.id}` },
-      note: L('OpenStreetMap has no national pumping-station register behind it: many stations are missing, and some are for water supply or sewage, not flood drainage.', 'OpenStreetMap ไม่ใช่ทะเบียนทางการ จึงขาดหลายแห่ง และบางแห่งเป็นสถานีสูบน้ำประปาหรือน้ำเสีย ไม่ใช่สูบน้ำท่วม'),
+      title: r.name || pick(kind), kind: 'thPump', rows, lon: r.lon, lat: r.lat,
+      more: Object.entries(r.raw || {}).map(([k, v]) => ({ k, v })),
+      source: src ? `${src.title} · ${src.org}` : r.src,
+      link: r.osm ? { href: `${PAGE.osm}${r.osm}`, text: `OSM ${r.osm}` } : src ? { href: src.page, text: new URL(src.page).host } : undefined,
+      note: notes || undefined,
     };
   }
+  /** Sources of the nationwide layer, by id (filled once it loads). */
+  thSources = new Map<string, { title: string; org: string; page: string }>();
+  thPumps() { return loadThaiPumps().then((d) => { for (const x of d.sources) this.thSources.set(x.id, x); if (!this.thSources.has('rid')) this.thSources.set('rid', this.thSources.get('bma')!); return d; }); }
 
   // ---------------------------------------------------------------- clicks
   /** A card for a graphic or feature the map hit, or null when it is not one of these layers. */
@@ -670,7 +737,7 @@ export class ExtraLayers {
       if (key === 'bmaGauges') return this.gaugeCard(r as GaugeRec);
       if (key === 'twLevels') return this.levelCard(r as WaterLevelStation);
       if (key === 'twRain') return this.rainCard(r as RainStation);
-      if (key === 'osmPumps') return this.osmPumpCard(r as OsmPumpRec);
+      if (key === 'thPumps') return this.thPumpCard(r as ThPumpProps & { lon: number; lat: number });
       if (key === 'bmaTunnels' || key === 'bmaWeak') {
         const x = r as LineRec;
         const title = x.name || (x.kind === 'tunnel' ? L('Drainage tunnel', 'อุโมงค์ระบายน้ำ') : x.kind === 'wall' ? L('Flood wall', 'แนวคันกั้นน้ำ') : L('Flood weak point', 'จุดอ่อนน้ำท่วม'));
@@ -732,6 +799,12 @@ export class ExtraLayers {
       for (const r of wl) { const d = kmBetween([lon, lat], [r.lon, r.lat]); if (d < bd) { bd = d; best = r; } }
       if (best && bd < 40) rows.push({ k: L('Nearest river gauge', 'สถานีระดับน้ำใกล้สุด'), v: `${pick(best.name)} · ${fmt(bd, 1)} km · ${best.pct !== null ? `${fmt(best.pct)}% ${levelText(best.pct)}` : best.msl !== null ? `${fmt(best.msl, 2)} m` : '–'}`, tag: 'observed' });
     } catch { /* ThaiWater not available */ }
+    const pumps = this.recs.get('thPumps') as (ThPumpProps & { lon: number; lat: number })[] | undefined;
+    if (pumps?.length) {
+      let best: (typeof pumps)[number] | null = null, bd = Infinity;
+      for (const r of pumps) { if (r.count) continue; const d = kmBetween([lon, lat], [r.lon, r.lat]); if (d < bd) { bd = d; best = r; } }
+      if (best && bd < 30) rows.push({ k: L('Nearest listed pumping station', 'สถานีสูบน้ำใกล้สุดที่มีรายชื่อ'), v: `${best.name} · ${fmt(bd, 1)} km${best.loc !== 'exact' ? L(' (approx.)', ' (โดยประมาณ)') : ''}`, tag: best.loc === 'exact' ? 'observed' : 'derived' });
+    }
     if (this.status.get('twRain')?.state === 'ok') {
       const rain = this.recs.get('twRain') as RainStation[] | undefined;
       if (rain?.length) {
