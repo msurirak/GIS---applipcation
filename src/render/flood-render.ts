@@ -54,7 +54,7 @@ export function displayGround(f: { nx: number; ny: number; z: Int16Array; w: Uin
   for (let p = 0; p < n; p++) if (out[p] === NONE) out[p] = f.z[p] / 100;
   return out;
 }
-export interface RenderLevel { info: LevelInfo; sEta: Float32Array; sN: Uint8Array }
+export interface RenderLevel { info: LevelInfo; sEta: Float32Array; sN: Uint8Array | Uint16Array }
 
 const isMasked = (w: number) => (w & W_CLASS) === W_RIVER || (w & W_SEA) !== 0;
 

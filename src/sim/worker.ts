@@ -29,7 +29,7 @@ export type WorkerOut =
 /** Messages for the render worker. */
 export type RenderFeed =
   | { type: 'terrain'; nx: number; ny: number; lon0: number; lat1: number; cell: number; z: Int16Array; w: Uint8Array; d: Uint8Array }
-  | { type: 'start'; id: number; levels: { info: LevelInfo; sEta: Float32Array; sN: Uint8Array }[]; crest: number; focus: number[]; frames: number }
+  | { type: 'start'; id: number; levels: { info: LevelInfo; sEta: Float32Array; sN: Uint8Array | Uint16Array }[]; crest: number; focus: number[]; frames: number }
   | { type: 'frame'; id: number; index: number; levels: Int16Array[] }
   | { type: 'done'; id: number; results: LevelResult[] };
 
