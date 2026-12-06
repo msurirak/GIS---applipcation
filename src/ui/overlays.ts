@@ -14,7 +14,7 @@ import { timeLabel } from './timeline.ts';
 import { renderPanel } from './panels.ts';
 import { EXTRA_GROUPS, type CardRow, type InfoCard } from '../map/extra-layers.ts';
 import { addPin, moreEl, rowsEl } from './pins.ts';
-import { floodRecurrence, hasGistda } from '../data/live.ts';
+import { floodRecurrence } from '../data/live.ts';
 import { BAND_COLORS, BREAKS, rampCss, rgb, seaCss } from '../map/terrain.ts';
 
 const Lx = (en: string, th: string) => pick({ en, th });
@@ -98,7 +98,7 @@ export function renderTerrainLegend() {
   el.replaceChildren(
     h('h4', null, Lx('Height above sea level (m)', 'ความสูงจากระดับทะเล (ม.)')),
     ...body,
-    h('div', { class: 'row' }, sw(seaCss), Lx('Sea', 'ทะเล')),
+    !s || s.sea ? h('div', { class: 'row' }, sw(seaCss), Lx('Sea', 'ทะเล')) : '',
     w !== null ? h('div', { class: 'row' }, sw('rgb(37,99,235)'), Lx(`Land at or below ${fmt(w, 1)} m`, `พื้นที่สูงไม่เกิน ${fmt(w, 1)} ม.`)) : '',
     h('div', { class: 'lod' }, s && Number.isFinite(s.min)
       ? Lx(`On screen ${fmt(s.min)}–${fmt(s.max)} m · Esri World Elevation`, `บนจอ ${fmt(s.min)}–${fmt(s.max)} ม. · Esri World Elevation`)
@@ -336,7 +336,16 @@ export function showInspector(hit: MapHit) {
     // past flooding and drainage (BMA), nearby live readings (ThaiWater) and GISTDA flood recurrence
     const ev = (d ? ctx.maps.extra.districtRows(d) : Promise.resolve([] as CardRow[])).catch(() => [] as CardRow[]);
     const near = ctx.maps.extra.nearbyRows(hit.lon, hit.lat).catch(() => [] as CardRow[]);
-    const gis = (hasGistda() ? floodRecurrence(hit.lon, hit.lat) : Promise.resolve(null)).then((rr) => (rr || []).map(([k, v]) => ({ k: `GISTDA · ${k}`, v, tag: 'observed' as const })), () => [] as CardRow[]);
+    const gis = floodRecurrence(hit.lon, hit.lat).then((places) => (places || []).slice(0, 1).map((p): CardRow => {
+      const wet = p.years.filter((y) => y.freq > 0);
+      const list = wet.map((y) => (y.freq > 1 ? `${y.year} ×${y.freq}` : String(y.year))).join(', ');
+      const span = p.years.length || 13;
+      return {
+        k: Lx('Flooded in (GISTDA satellite, 2011–2023)', 'ปีที่น้ำท่วม (ดาวเทียม GISTDA 2554–2566)'),
+        v: wet.length ? Lx(`${list} · ${wet.length} of ${span} years`, `${list} · ${wet.length} จาก ${span} ปี`) : Lx(`none of ${span} years`, `ไม่พบใน ${span} ปี`),
+        tag: 'observed',
+      };
+    }), () => [] as CardRow[]);
     // in Terrain mode, the height of the ground from the left map too
     const ground = (state.terrain ? ctx.maps.terrain.heightAt(hit.lon, hit.lat) : Promise.resolve(null)).then((z) => (z === null ? [] : [{ k: Lx('Ground height (left map)', 'ความสูงพื้นดิน (แผนที่ซ้าย)'), v: `${fmt(z, Math.abs(z) < 10 ? 1 : 0)} m`, tag: 'observed' as const }]), () => [] as CardRow[]);
     evidence = Promise.all([ground, ev, near, gis]).then(([z, a, b, c]) => [...z, ...a, ...b, ...c]);

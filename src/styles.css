@@ -478,3 +478,15 @@ body.terrain .badge.real .dot { background: #15803d; }
 .side-icon { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; font-size: 14px; color: #fff; }
 .side-icon.left { background: #15803d; }
 .side-icon.right { background: #2563eb; }
+/* phones: keep a small height legend (other legends are hidden there) and give each stacked map room */
+@media (max-width: 520px) {
+  body.terrain .legend.terrain-legend { display: block; left: 8px; bottom: 8px; width: 128px; padding: 6px 8px; font-size: 10.5px; }
+  body.terrain .terrain-legend h4 { font-size: 10.5px; margin-bottom: 3px; }
+  body.terrain .terrain-legend .bands .row { font-size: 10px; margin: 0; }
+  body.terrain .terrain-legend .bands .sw { width: 16px; height: 10px; }
+  body.terrain .terrain-legend .lod { display: none; }
+}
+/* the rain buttons wrap their text instead of running past a narrow sidebar */
+.grid2.quick { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.grid2.quick .btn { white-space: normal; min-width: 0; }
+.grid2.quick .btn > span:last-child { min-width: 0; }

@@ -29,6 +29,10 @@ export const DATASETS = [
   { id: 'amnatcharoen', host: 'amnatcharoen', pkg: 'my-dopa', province: 'อำนาจเจริญ', title: 'สถานีสูบน้ำด้วยไฟฟ้า (จ.อำนาจเจริญ, จำนวนต่ออำเภอ)' },
   { id: 'sukhothai', host: 'sukhothai', pkg: 'skt66_02_4003', province: 'สุโขทัย', title: 'สถานีสูบน้ำด้วยไฟฟ้า (จ.สุโขทัย, จำนวนต่ออำเภอ)' },
   { id: 'phetchabun', host: 'phetchabun', pkg: 'dataset_69_052', uuid: '7c8a93e1-144c-40d6-8ccf-e131533d78be', province: 'เพชรบูรณ์', title: 'สถานีสูบน้ำด้วยไฟฟ้า (จ.เพชรบูรณ์)' },
+  // added 7 Dec 2026
+  { id: 'chumphon_mobile', host: 'chumphon', pkg: 'dataset_40_355', uuid: '398f562d-c099-4946-b493-f2794b06fc73', province: 'ชุมพร', title: 'จุดติดตั้งเครื่องสูบน้ำและเครื่องผลักดันน้ำช่วงน้ำหลาก (จ.ชุมพร)' },
+  { id: 'ubon_mobile', host: 'ubonratchathani', pkg: '2-2569-81', uuid: '56b4e5b5-8ed5-478e-91aa-d74f802b6a60', province: 'อุบลราชธานี', title: 'เครื่องสูบน้ำเคลื่อนที่ แต่ละขนาด (โครงการชลประทานอุบลราชธานี)' },
+  { id: 'sakonnakhon_city', host: 'sakonnakhon', pkg: 'snk_skc_67_add1', uuid: '2759c674-89b2-4b19-b57e-1a309c276e9e', province: 'สกลนคร', title: 'สถานีและเครื่องสูบน้ำ เทศบาลนครสกลนคร' },
 ];
 const BMA_DRAIN = 'https://cpudgiapp.bangkok.go.th/arcgis/rest/services/Thematic/Drainage/MapServer';
 const BMA_GI = encodeURI('https://cpudgiportal.bangkok.go.th/arcgis/rest/services/GI_Platform/แผนที่ภูมิศาสตร์ตามด้าน/MapServer');
@@ -246,6 +250,63 @@ const HANDLERS = {
       } else if (/จุดติดตั้งเครื่อง/.test(head)) for (const r of rs) out.push({ name: `จุดติดตั้งเครื่องสูบน้ำ ${str(r['จุดติดตั้งเครื่อง'])}`, pumpType: r['ชนิดเครื่องสูบน้ำ'], size: r['ขนาดเครื่องสูบน้ำ'], pumps: num(r['จำนวนเครื่องสูบ']), status: r['สถานะของอุปกรณ์'], kind: K.mobile, raw: rawOf(r) });
     }
     return out;
+  },
+  // pumps and water pushers placed at flood-risk spots for the flood season, with coordinates
+  chumphon_mobile: (rows) => rows.filter((r) => (num(r['เครื่องสูบน้ำ']) || 0) + (num(r['เครื่องผลักดันน้ำ']) || 0) > 0).map((r) => {
+    const pumps = num(r['เครื่องสูบน้ำ']) || 0, pushers = num(r['เครื่องผลักดันน้ำ']) || 0;
+    const tam = str(r['ตำบล']), amp = str(r['อำเภอ']);
+    return {
+      name: `${pumps ? 'จุดติดตั้งเครื่องสูบน้ำ' : 'จุดติดตั้งเครื่องผลักดันน้ำ'} ${str(r['จุดเสี่ยง']).replace(/^บริเวณ\s*/, '')}`,
+      prov: 'ชุมพร', amp: amp === 'เมือง' ? 'เมืองชุมพร' : amp, tam: /\s|ต\./.test(tam) ? '' : tam,
+      lat: num(r['Lat']), lon: num(r['Long']), pumps: pumps || undefined, size: str(r['ขนาดเครื่องสูบน้ำ']),
+      pumpType: pushers ? `เครื่องผลักดันน้ำ ${pushers} เครื่อง` : '', agency: str(r['ที่มา']) || 'โครงการชลประทานชุมพร',
+      status: `ติดตั้งช่วงน้ำหลาก ปี ${str(r['ปี'])}`, kind: K.mobile, raw: rawOf(r),
+    };
+  }),
+  // mobile pumps kept at the irrigation project office (UTM zone 48 coordinates)
+  ubon_mobile: (rows) => {
+    const g = new Map();
+    for (const r of rows) {
+      const place = str(r['ตำแหน่งที่ติดตั้ง']), E = num(r['พิกัด48PE']), N = num(r['พิกัด48PN']);
+      const key = `${place}|${E}|${N}`;
+      let it = g.get(key);
+      if (!it) {
+        const [lon, lat] = E && N ? utmToLonLat(E, N, 48) : [null, null];
+        it = { name: `เครื่องสูบน้ำเคลื่อนที่ ${place}`, prov: 'อุบลราชธานี', lon, lat, agency: str(r['ที่มา']), pumps: 0, sizes: [], kind: K.mobile, raw: {} };
+        g.set(key, it);
+      }
+      const n = num(r['จำนวน']) || 0, size = str(r['ขนาดเครื่องสูบน้ำนิ้ว']);
+      it.pumps += n; it.sizes.push(`${size} นิ้ว × ${n}`);
+      it.raw[`ขนาด ${size} นิ้ว`] = `${n} ${str(r['หน่วย'])}`;
+    }
+    return [...g.values()].map(({ sizes, ...it }) => ({ ...it, size: sizes.join(', ') }));
+  },
+  // the city's wastewater and rainwater pump stations and mobile pumps (place names only)
+  sakonnakhon_city: (rows) => {
+    const latest = Math.max(...rows.map((r) => num(r['ปี']) || 0));
+    const g = new Map(), seen = new Set();
+    for (const r of rows.filter((x) => (num(x['ปี']) || 0) === latest)) {
+      const place = str(r['สถานที่ติดตั้ง']), sys = str(r['ประเภทระบบ']), what = str(r['เครื่องจักร_อุปกรณ์']);
+      const n = num(r['จำนวน']) || 0, power = `${str(r['กำลัง'])} ${str(r['หน่วยนับ_กำลัง'])}`.trim();
+      const dup = `${place}|${what}|${n}|${power}`;
+      if (seen.has(dup)) continue;
+      seen.add(dup);
+      let it = g.get(place);
+      if (!it) {
+        it = { name: /^สถานี/.test(place) ? `${place} เทศบาลนครสกลนคร` : `${/น้ำเสีย/.test(sys) ? 'สถานีสูบน้ำเสีย' : 'จุดสูบน้ำ'}${place}`, prov: 'สกลนคร', amp: 'เมืองสกลนคร', operator: str(r['หน่วยงานเจ้าของข้อมูล']), pumps: 0, lines: [], kinds: new Set(), rates: [], raw: {} };
+        g.set(place, it);
+      }
+      it.pumps += n;
+      it.lines.push(`${what.replace(/\s*\(.*?\)\s*/g, ' ').trim()} ${n} ${str(r['หน่วยนับ'])}${power ? ` (${power})` : ''}`);
+      const rate = str(r['หมายเหตุ']).match(/อัตราสูบ\s*([\d,.]+\s*ลบ\.?\s*ม\.?\s*\/\s*ชม\.?)/);
+      if (rate) it.rates.push(rate[1].replace(/\s+/g, ' '));
+      it.kinds.add(/น้ำเสีย/.test(sys + what) ? K.waste : /เคลื่อนที่/.test(sys + what) ? K.mobile : K.drainage);
+      it.raw[what] = [`${n} ${str(r['หน่วยนับ'])}`, power, str(r['ยี่ห้อ']), str(r['หมายเหตุ'])].filter(Boolean).join(', ');
+    }
+    return [...g.values()].map(({ lines, kinds, rates, ...it }) => ({
+      ...it, pumpType: lines.join('; '), capText: rates.join('; '),
+      kind: kinds.has(K.drainage) ? K.drainage : kinds.has(K.waste) ? K.waste : K.mobile,
+    }));
   },
   nakhonphanom: (rows) => rows.map((r) => ({ name: r['ที่ตั้งเครื่องสูบน้ำ'], prov: r['จังหวัด'], amp: r['อำเภอ'], tam: r['ตำบล'], pumpType: r['ประเภท'], size: r['ขนาดเครื่องสูบน้ำ'] ? `${r['ขนาดเครื่องสูบน้ำ']} ${str(r['หน่วยนับ'])}` : '', kind: K.drainage, raw: rawOf(r) })),
   roiet: (rows) => {
