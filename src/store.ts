@@ -1,7 +1,7 @@
 import type { Lang } from './i18n.ts';
 import { defaultScenario, type Scenario } from './sim/presets.ts';
 
-export type Tab = 'rain' | 'drain' | 'area' | 'results' | 'compare' | 'engine';
+export type Tab = 'rain' | 'drain' | 'area' | 'results' | 'compare' | 'engine' | 'data';
 export type Overlay = 'depth' | 'max' | 'start' | 'duration' | 'cause' | 'district' | 'ground';
 export type MapMode =
   | { kind: 'inspect' }
@@ -26,6 +26,8 @@ export interface SimpleCfg {
   drains: 'clean' | 'normal' | 'blocked';
   pumps: 'ok' | 'some';
   river: 'normal' | 'high';
+  /** a measured Chao Phraya level picked from ThaiWater (overrides the normal / high choice) */
+  riverStage?: { stage: number; label: string } | null;
 }
 
 export interface AppState {
@@ -45,6 +47,8 @@ export interface AppState {
   speed: number;
   mapMode: MapMode;
   layers: Layers;
+  /** extra data layers (BMA, ThaiWater, OpenStreetMap) that are switched on */
+  extra: Record<string, boolean>;
   selectedDistrict: number | null; // for per-district drainage settings
   history: HistoryRow[];
 }
@@ -71,6 +75,7 @@ export const state: AppState = {
   speed: 1,
   mapMode: { kind: 'inspect' },
   layers: { canals: true, infra: true, zones: true, risk: false, districts: true, flood2011: false, subdistrict: false, flow: false, links: false, grid: true },
+  extra: {},
   selectedDistrict: null,
   history: [],
 };

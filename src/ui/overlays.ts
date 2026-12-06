@@ -12,6 +12,12 @@ import { EVENT_DAYS, eventDayAt } from '../data/sept2026.ts';
 import type { MapHit } from '../map/maps.ts';
 import { timeLabel } from './timeline.ts';
 import { renderPanel } from './panels.ts';
+import { EXTRA_GROUPS, type CardRow, type InfoCard } from '../map/extra-layers.ts';
+import { addPin, rowsEl } from './pins.ts';
+import { floodRecurrence, hasGistda } from '../data/live.ts';
+
+const Lx = (en: string, th: string) => pick({ en, th });
+const PIN_ICON = '<path d="M9 3h6l-1 6 3 3H7l3-3zM12 12v9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>';
 
 let ctx: Ctx;
 let layersOpen = false;
@@ -30,6 +36,7 @@ export function initOverlays(c: Ctx) {
   renderLegend();
   renderModeHint();
   renderRealCard();
+  ctx.maps.extra.onStatus = () => { if (layersOpen) renderLayers(); };
 }
 
 export function renderLegend() {
@@ -76,13 +83,28 @@ export function renderLayers() {
     input.addEventListener('change', () => { compareSetter?.(m); renderLayers(); });
     return h('label', { class: 'cmp-only' }, input, t(`cmp.${m}` as Key));
   });
-  const pop = layersOpen ? h('div', { class: 'card layers-pop' }, h('div', { class: 'grp cmp-only' }, t('header.compare')), ...cmp,
-    h('div', { class: 'grp cmp-only' }, t('layers.title')),
+  const ex = ctx.maps.extra;
+  const extra = EXTRA_GROUPS.flatMap((g) => [h('div', { class: 'grp' }, pick(g)), ...g.items.map((it) => {
+    const on = !!state.extra[it.key];
+    const input = h('input', { type: 'checkbox', checked: on });
+    input.addEventListener('change', () => { state.extra[it.key] = input.checked; ex.setVisible(it.key, input.checked); renderLayers(); });
+    const st = ex.status.get(it.key);
+    const stEl = on && st ? h('small', { class: `st ${st.state}` }, st.state === 'loading' ? Lx('loading…', 'กำลังโหลด…') : st.text || '') : null;
+    return h('label', { class: 'x' }, input, h('span', null, pick(it), stEl));
+  })]);
+  const pop = layersOpen ? h('div', { class: 'card layers-pop' },
+    h('div', { class: 'zoomto' }, h('span', null, Lx('Go to', 'ไปที่')),
+      h('button', { type: 'button', class: 'chip', onclick: () => ctx.maps.zoomTo('bangkok') }, Lx('Bangkok', 'กรุงเทพฯ')),
+      h('button', { type: 'button', class: 'chip', onclick: () => ctx.maps.zoomTo('thailand') }, Lx('Thailand', 'ทั้งประเทศ'))),
+    h('div', { class: 'grp cmp-only' }, t('header.compare')), ...cmp,
+    h('div', { class: 'grp' }, Lx('Simulation map', 'แผนที่จำลอง')),
     ...items.map(([k, key]) => {
       const input = h('input', { type: 'checkbox', checked: state.layers[k] });
       input.addEventListener('change', () => { state.layers[k] = input.checked; emit('layers'); });
       return h('label', null, input, t(key));
-    })) : null;
+    }),
+    ...extra,
+    h('p', { class: 'note', style: 'margin:8px 8px 2px' }, Lx('Click anything on the map for details; pin cards to compare them with the simulation (Shift+click pins straight away).', 'คลิกสิ่งใดบนแผนที่เพื่อดูรายละเอียด ปักหมุดการ์ดเพื่อเทียบกับผลจำลอง (Shift+คลิก ปักหมุดทันที)'))) : null;
   box.replaceChildren(btn, pop || '');
 }
 
@@ -115,15 +137,51 @@ export function renderModeHint() {
 let inspectSeq = 0;
 export function hideInspector() { inspectSeq++; document.getElementById('inspector')!.hidden = true; ctx?.maps.showPumpRoute(null); }
 
-export function showInspector(hit: MapHit) {
-  const el = document.getElementById('inspector')!;
+function place(el: HTMLElement, hit: MapHit) {
   const wrap = document.getElementById('simWrap')!;
+  el.hidden = false;
+  const W = wrap.clientWidth, H = wrap.clientHeight;
+  const w = 300, hgt = el.offsetHeight || 200;
+  let x = hit.screen.x + 14, y = hit.screen.y - 20;
+  if (x + w > W - 8) x = hit.screen.x - w - 14;
+  if (x < 8) x = 8;
+  if (y + hgt > H - 8) y = H - hgt - 8;
+  if (y < 52) y = 52;
+  el.style.left = `${x}px`;
+  el.style.top = `${y}px`;
+}
+
+const pinButton = (card: InfoCard) => h('button', { class: 'btn small', type: 'button', title: Lx('Keep this card open and compare it with the simulation', 'เก็บการ์ดนี้ไว้และเทียบกับผลจำลอง'), onclick: () => { addPin(card); hideInspector(); } }, svg(PIN_ICON, 14), Lx('Pin', 'ปักหมุด'));
+
+/** A card from one of the data layers. */
+function showCard(card: InfoCard, hit: MapHit) {
+  const el = document.getElementById('inspector')!;
+  ctx.maps.showPumpRoute(null);
+  el.replaceChildren(
+    h('button', { class: 'close', type: 'button', 'aria-label': 'Close', onclick: hideInspector }, svg(ICONS.close, 14)),
+    h('h4', null, card.title),
+    rowsEl(card.rows),
+    ...(card.note ? [h('p', { class: 'note', style: 'margin:8px 0 0' }, card.note)] : []),
+    h('div', { class: 'actions' }, pinButton(card), ...(card.action ? [h('button', { class: 'btn small primary', type: 'button', onclick: () => { card.action!.run(); hideInspector(); } }, card.action.label)] : [])),
+    h('div', { class: 'src' }, card.source, card.link ? [' · ', h('a', { href: card.link.href, target: '_blank', rel: 'noopener' }, card.link.text)] : null),
+  );
+  place(el, hit);
+  if (hit.pin) { addPin(card); hideInspector(); }
+}
+
+export function showInspector(hit: MapHit) {
+  if (hit.card) { inspectSeq++; showCard(hit.card, hit); return; }
+  const el = document.getElementById('inspector')!;
   const r = ctx.client.result;
   const s = state.scenario;
   let title = '';
   const rows: [string, string][] = [];
   let actions: Node | null = null;
   let extraNote = '';
+  const ask = ++inspectSeq;
+  // what a pinned copy of this card shows (the simulation part is added by the pin itself)
+  const pinCard: InfoCard = { title: '', kind: 'place', rows: [], lon: hit.lon, lat: hit.lat, source: Lx('Simulation map', 'แผนที่จำลอง') };
+  let evidence: Promise<CardRow[]> | null = null;
 
   if (hit.pumpId) {
     const p = ctx.meta.pumps.find((x) => x.id === hit.pumpId)!;
@@ -182,9 +240,17 @@ export function showInspector(hit: MapHit) {
   } else {
     const d = hit.district;
     title = d ? districtName(ctx.meta, d) : t('insp.outside');
+    if (!d) {
+      rows.push([Lx('Location', 'พิกัด'), `${hit.lat.toFixed(4)}°N, ${hit.lon.toFixed(4)}°E`]);
+      extraNote = Lx('The flood simulation covers Bangkok; elsewhere the map shows measured data only.', 'การจำลองน้ำท่วมครอบคลุมกรุงเทพฯ พื้นที่อื่นแสดงเฉพาะข้อมูลที่วัดได้');
+    }
+    // past flooding and drainage (BMA), nearby live readings (ThaiWater) and GISTDA flood recurrence
+    const ev = (d ? ctx.maps.extra.districtRows(d) : Promise.resolve([] as CardRow[])).catch(() => [] as CardRow[]);
+    const near = ctx.maps.extra.nearbyRows(hit.lon, hit.lat).catch(() => [] as CardRow[]);
+    const gis = (hasGistda() ? floodRecurrence(hit.lon, hit.lat) : Promise.resolve(null)).then((rr) => (rr || []).map(([k, v]) => ({ k: `GISTDA · ${k}`, v, tag: 'observed' as const })), () => [] as CardRow[]);
+    evidence = Promise.all([ev, near, gis]).then(([a, b, c]) => [...a, ...b, ...c]);
     if (r && r.frames.length) {
       const f = r.frames[Math.min(state.frame, r.frames.length - 1)];
-      const ask = ++inspectSeq;
       // the per-pixel numbers live in the render worker; fill them in when they arrive
       ctx.client.query(state.frame, hit.lon, hit.lat).then((p) => {
         if (ask !== inspectSeq || el.hidden || !p || !p.inside) return;
@@ -228,23 +294,29 @@ export function showInspector(hit: MapHit) {
       }
     }
   }
+  pinCard.title = title;
+  // a district card's simulated numbers are worked out again by the pin itself, as the timeline moves
+  if (!evidence || !hit.district) pinCard.rows = rows.filter(([k, v]) => k || v).map(([k, v]) => ({ k, v }));
+  const evBox = h('div', null);
   el.replaceChildren(
     h('button', { class: 'close', type: 'button', 'aria-label': 'Close', onclick: hideInspector }, svg(ICONS.close, 14)),
     h('h4', null, title),
     h('dl', { class: 'kv' }, ...rows.flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)])),
+    evBox,
     ...(actions ? [actions] : []),
     ...(extraNote ? [h('p', { class: 'note', style: 'margin:8px 0 0' }, extraNote)] : []),
+    h('div', { class: 'actions' }, pinButton(pinCard)),
   );
-  el.hidden = false;
-  const W = wrap.clientWidth, H = wrap.clientHeight;
-  const w = 300, hgt = el.offsetHeight || 200;
-  let x = hit.screen.x + 14, y = hit.screen.y - 20;
-  if (x + w > W - 8) x = hit.screen.x - w - 14;
-  if (x < 8) x = 8;
-  if (y + hgt > H - 8) y = H - hgt - 8;
-  if (y < 52) y = 52;
-  el.style.left = `${x}px`;
-  el.style.top = `${y}px`;
+  place(el, hit);
+  if (evidence) {
+    evidence.then((ev) => {
+      pinCard.rows.push(...ev);
+      if (hit.pin) { addPin(pinCard); hideInspector(); return; }
+      if (ask !== inspectSeq || el.hidden || !ev.length) return;
+      evBox.replaceChildren(h('div', { class: 'lbl', style: 'margin:8px 0 3px' }, hit.district ? Lx('Past flooding and drainage', 'น้ำท่วมที่ผ่านมาและระบบระบายน้ำ') : Lx('Measured nearby', 'ข้อมูลที่วัดได้ใกล้เคียง')), rowsEl(ev));
+      place(el, hit);
+    });
+  } else if (hit.pin) { addPin(pinCard); hideInspector(); }
 }
 
 // ---------------------------------------------------------------- real event card
