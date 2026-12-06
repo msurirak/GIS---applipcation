@@ -97,7 +97,7 @@ export class TerrainLayer {
   });
   settings = loadSettings();
   /** Heights on screen; lo/hi is the colour range when colours fit the view. */
-  shown: { min: number; max: number; lo: number; hi: number } | null = null;
+  shown: { min: number; max: number; lo: number; hi: number; sea: boolean } | null = null;
   onDrawn: (() => void) | null = null;
   private grids = new Map<string, Promise<Grid | null>>();
   private on = false;
@@ -240,7 +240,7 @@ export class TerrainLayer {
     while ((x1 - x0 + 1) * (y1 - y0 + 1) > 20 && z > 0) { z--; toTiles(); }
     const tw = (2 * HALF) / 2 ** z;
     const sample: number[] = [];
-    let min = Infinity, max = -Infinity;
+    let min = Infinity, max = -Infinity, sea = 0;
     for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) {
       const g = await this.grid(z, ty, tx);
       if (seq !== this.statsSeq) return;
@@ -249,6 +249,7 @@ export class TerrainLayer {
         const mx = -HALF + (tx + i / 256) * tw, my = HALF - (ty + j / 256) * tw;
         if (mx < ext.xmin || mx > ext.xmax || my < ext.ymin || my > ext.ymax) continue;
         const h = TerrainLayer.at(z >= 10 ? softened(g) : g, i / 256, j / 256);
+        if (h <= SEA) sea++;
         if (!(h > SEA)) continue;
         sample.push(h);
         if (h < min) min = h;
@@ -262,7 +263,7 @@ export class TerrainLayer {
     lo = Math.floor(lo); hi = Math.ceil(hi);
     const moved = Math.abs(lo - this.fit.lo) + Math.abs(hi - this.fit.hi) > Math.max(1, (hi - lo) * 0.06);
     if (moved) this.fit = { lo, hi };
-    this.shown = { min, max, lo: this.fit.lo, hi: this.fit.hi };
+    this.shown = { min, max, lo: this.fit.lo, hi: this.fit.hi, sea: sea > 3 };
     if (moved && this.settings.colours === 'fit') this.layer.refresh();
     this.onDrawn?.();
   }

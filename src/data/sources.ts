@@ -21,7 +21,7 @@ export const OSM_WATERWAYS = 'https://services-ap1.arcgis.com/iA7fZQOnjY9D67Zx/a
 /** ThaiWater (Hydro-Informatics Institute) public API: nationwide telemetered water levels and rain. */
 export const THAIWATER = 'https://api-v3.thaiwater.net/api/v1/thaiwater30';
 
-/** GISTDA flood recurrence 2011–2023 (needs a free API key: VITE_GISTDA_API_KEY). */
+/** GISTDA flood recurrence 2011–2023. Called by this site's server (api/flood-history.js), which holds the key in GISTDA_API_KEY. */
 export const GISTDA_RECURRENCE = 'https://api-gateway.gistda.or.th/api/2.0/resources/gi-service/v1.1/disasters/flood-recurrence';
 
 // Pages for people (their data can't be read by other sites, so the app links to them instead)

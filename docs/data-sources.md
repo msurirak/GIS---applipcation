@@ -76,8 +76,8 @@ side-road flood-risk points) did not answer from Thailand or abroad during testi
 | River and canal water levels (live) | ThaiWater API `https://api-v3.thaiwater.net/api/v1/thaiwater30/provinces/waterlevel` (HII, RID, EGAT and others) | ~812 stations, 77 provinces | `waterlevel_msl`, `waterlevel_msl_previous`, `storage_percent` (share of bank height), `situation_level`, `diff_wl_bank`, station `min_bank`, `ground_level`, lat/long, river, basin, province/amphoe/tambon, time | How full each river is now; trend; whether drains that empty into it can still drain |
 | Rain, last 24 h (live) | ThaiWater `public/rain_24h` | ~4,985 gauges (TMD, RID, HII, DWR, DDPM, EGAT, FOP, 125 BMA) | `rain_24h`, time, station, agency, province | Where it is raining; feeds "measured rain" in the simulation |
 | Rivers and canals (OpenStreetMap) | Esri OSM Asia waterways `https://services-ap1.arcgis.com/iA7fZQOnjY9D67Zx/arcgis/rest/services/OSM_AS_Waterways/FeatureServer/0` | 88,386 lines in Thailand | `name`, `name_en`, `waterway`, `width`, `intermittent` | Water bodies across Thailand (rivers always, canals when zoomed in) |
-| All pumping stations in Thailand (open data) | `/api/thailand-pumps` (this site, `api/thailand-pumps.js` + `scripts/thailand-pumps.mjs`): official lists from 18 provincial Government Data Catalogs, BMA and RID stations from the BMA GIS server, OpenStreetMap (Overpass); places from OCHA COD-AB subdistricts | ~1,200 official stations in 25 provinces + OSM | name, type, operator, subdistrict/district/province, coordinates where given, pumping rate, pumps, pump size, motor kW, area served (rai), households, water source, year built, cost, hand-over to local government, and every original field | See section 2a |
-| Flood recurrence (optional) | GISTDA API gateway, `disasters/flood-recurrence` | point query | as returned | Years flooded 2011–2023 at any clicked point; needs a free key in `VITE_GISTDA_API_KEY` |
+| All pumping stations in Thailand (open data) | `/api/thailand-pumps` (this site, `api/thailand-pumps.js` + `scripts/thailand-pumps.mjs`): official lists from 21 datasets in 20 provincial Government Data Catalogs, BMA and RID stations from the BMA GIS server, OpenStreetMap (Overpass); places from OCHA COD-AB subdistricts | ~1,240 official stations in 27 provinces + OSM | name, type, operator, subdistrict/district/province, coordinates where given, pumping rate, pumps, pump size, motor kW, area served (rai), households, water source, year built, cost, hand-over to local government, and every original field | See section 2a |
+| Flood recurrence (optional) | GISTDA API gateway, `gi-service/v1.1/disasters/flood-recurrence` via `/api/flood-history` | point query | subdistrict, district, province, total, `{year, freq}` 2011–2023 | Years flooded at any clicked point; needs a free key in `GISTDA_API_KEY` (server only) |
 | Typical rain pattern | ThaiWater `public/rain_yearly` (2025 totals, 120 BMA and HII gauges after removing broken ones) | 120 points, stored in `src/data/rain-pattern.ts` | yearly total | Where it rained more in 2025, used to shape the ready-made storms |
 
 Rain classes follow the Thai Meteorological Department's daily rain criteria (07:00–07:00): light
@@ -109,6 +109,9 @@ trust. The app therefore combines every official list it could find:
 | Amnat Charoen | `my-dopa` | number of stations, area and households per district | count only |
 | Sukhothai | `skt66_02_4003` | number of stations per district | count only |
 | Phetchabun | `dataset_69_052` | 24 electric stations (shapefile) | exact |
+| Chumphon (flood season) | `dataset_40_355` | 20 places where RID put pumps (size) or water pushers at flood-risk spots in 2026 | exact |
+| Ubon Ratchathani | `2-2569-81` | RID mobile pumps kept at the Ubon irrigation project: 11 pumps, sizes | exact (UTM 48) |
+| Sakon Nakhon | `snk_skc_67_add1` | city wastewater and rainwater pump stations and mobile pumps: pumps, kW, m³/h | district centre (place names only) |
 | Bangkok | BMA GIS Drainage/7, GI/66, Drainage/0 | 218 BMA drainage stations with capacity, 88 RID stations in and around Bangkok | exact |
 
 Places come from the OCHA common operational dataset of Thai administrative boundaries (HDX `cod-ab-tha`,
@@ -124,6 +127,16 @@ did not answer). `npm run pumps` writes the same data to `public/thailand/pumps.
 To make it complete, the missing piece is RID's national list of electric pumping stations
 (สถานีสูบน้ำด้วยไฟฟ้า, several thousand, most handed over to local governments), with coordinates.
 
+Checked again on 7 Dec 2026:
+- The Department of Water Resources' national list of pump installation points (`dwr_31_02`) is
+  still in the catalogue, but its file has been removed from `ckan.dwr.go.th`.
+- RID's portal `gis.rid.go.th` serves its certificate without the intermediate certificate
+  (Thawte TLS RSA CA G1, from DigiCert). With that public certificate added, the connection
+  verifies normally. Its GeoServer (layer `ridbasic:virrproject_all`, all irrigation projects)
+  answered 503 for every request, so nothing could be read yet.
+- The energy ministry's solar water-pump lists need a login.
+- Phitsanulok's drainage-canal pump list (`mapsub`) is a scanned PDF.
+
 ## 3. Sources checked that the app cannot read
 
 | Source | Status on 6 Dec 2026 | What the app does instead |
@@ -135,7 +148,7 @@ To make it complete, the missing piece is RID's national list of electric pumpin
 | `data.go.th` catalogue | 403 from data centres; readable in a browser in Thailand | Used only to find datasets |
 | `pwrc.thaiwater.net` river and boundary files | Not readable by other sites | Rivers come from OpenStreetMap instead |
 | Gemini conversation linked by the user | Could not be opened from here | – |
-| Nationwide official pumping-station register | Not found. RID's GIS server has an untrusted certificate; energy-ministry solar-pump datasets need a login | 18 provincial lists + BMA/RID + OpenStreetMap combined (section 2a) |
+| Nationwide official pumping-station register | Not found. RID's GIS server is missing an intermediate certificate and its GeoServer answered 503 (7 Dec 2026); energy-ministry solar-pump datasets need a login | 21 provincial lists + BMA/RID + OpenStreetMap combined (section 2a) |
 
 ## 4. How each part helps the analysis
 
@@ -165,10 +178,10 @@ Done in this change (in order of priority):
 
 Next, if wanted:
 
-1. Get a free GISTDA key and set `VITE_GISTDA_API_KEY` in Vercel: flood recurrence everywhere in Thailand.
+1. Get a free GISTDA key and set `GISTDA_API_KEY` in Vercel (server only), then redeploy: flood years everywhere in Thailand.
 2. Ask BMA's Drainage and Sewerage Department for API access to canal flow, water levels and monkey-cheek storage, or a regular export; the app already has the station locations.
 3. Add the road-flood statistics (`data.go.th/dataset/frd_dds`: road flooding records with dates and, where given, depth, duration and rain) as a file downloaded in Thailand.
-4. Ask RID (or ONWR) for a national pumping-station table with coordinates and capacity; until then the app combines 18 provincial lists, BMA/RID and OpenStreetMap (section 2a).
+4. Ask RID (or ONWR) for a national pumping-station table with coordinates and capacity; until then the app combines 21 provincial lists, BMA/RID and OpenStreetMap (section 2a).
 5. Use BMA pipe sizes and pump capacities per district inside the model instead of the current typical values.
 
 ## 6. Validation and its limits
