@@ -82,6 +82,9 @@ export class Maps {
   extra!: ExtraLayers;
   /** Terrain mode: height of the ground across Thailand */
   terrain!: TerrainLayer;
+  /** the same heights on the simulation map, for the Swipe view */
+  swipeTerrain!: TerrainLayer;
+  private swipeWithTerrain = false;
   meta: GridMeta;
   districtPolys = new Map<number, Polygon>();
   private cityOutline: Polygon | null = null;
@@ -168,6 +171,7 @@ export class Maps {
     this.real = new MapView({ container: realEl, map: realMap, ...common() });
     // Terrain mode shows the height of the ground on the left map
     this.terrain = new TerrainLayer(this.real);
+    this.swipeTerrain = new TerrainLayer(this.sim, this.terrain);
 
     this.styleDistricts();
     this.syncViews();
@@ -555,13 +559,29 @@ export class Maps {
 
   // ---------------------------------------------------------------- swipe comparison
   /** Real event on the left of a draggable divider, simulated water on the right, on one map. */
-  setSwipe(on: boolean) {
+  /** Whether terrain is on screen (left map of Split, or left of the Swipe line), and which layer shows it. */
+  get terrainShown() { return this.leftTerrain || (!!this.swipe && this.swipeWithTerrain); }
+  get activeTerrain() { return this.swipe && this.swipeWithTerrain ? this.swipeTerrain : this.terrain; }
+
+  /** Swipe view; left of the line shows the real event, or the height of the ground when `terrain`. */
+  setSwipe(on: boolean, terrain = false) {
+    const leading = () => (terrain ? [this.swipeTerrain.layer, this.swipeTerrain.labels] : [this.swipeSeverity, this.swipeRoads]);
+    if (on) {
+      this.swipeSeverity.visible = !terrain;
+      this.swipeRoads.visible = !terrain;
+      this.swipeTerrain.setOn(terrain);
+    }
+    if (on && this.swipe && terrain !== this.swipeWithTerrain) {
+      this.swipeWithTerrain = terrain;
+      this.swipe.leadingLayers.removeAll();
+      this.swipe.leadingLayers.addMany(leading());
+      this.onSwipeMove?.(this.swipePosition);
+    }
     if (on && !this.swipe) {
-      this.swipeSeverity.visible = true;
-      this.swipeRoads.visible = true;
+      this.swipeWithTerrain = terrain;
       this.swipe = new Swipe({
         view: this.sim,
-        leadingLayers: [this.swipeSeverity, this.swipeRoads],
+        leadingLayers: leading(),
         trailingLayers: [this.flood, this.layers.districtsFill as GraphicsLayer],
         direction: 'horizontal',
         position: this.swipePosition,
@@ -579,6 +599,8 @@ export class Maps {
       this.swipe = null;
       this.swipeSeverity.visible = false;
       this.swipeRoads.visible = false;
+      this.swipeTerrain.setOn(false);
+      this.swipeWithTerrain = false;
       // the widget hides trailing layers on one side; make sure they show everywhere again
       this.flood.visible = true;
       (this.layers.districtsFill as GraphicsLayer).visible = true;

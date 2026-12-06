@@ -468,7 +468,7 @@ body.terrain .logo { background: color-mix(in srgb, #15803d 18%, var(--accent-so
 .badge .terrain-only { display: none; }
 body.terrain .badge.real .left-pick { display: none; }
 body.terrain .badge.real .terrain-only { display: inline; }
-body.left-terrain .badge.real .dot { background: #15803d; }
+body.left-terrain .badge.real .dot, body.left-terrain .badge.swipe-real .dot { background: #15803d; }
 /* the left map's badge is a switch: real event or terrain */
 .badge .left-pick { display: inline-flex; gap: 2px; }
 .badge .left-pick button { border: 0; background: none; color: var(--muted); font: inherit; font-weight: 600; padding: 2px 8px; border-radius: 99px; cursor: pointer; }
