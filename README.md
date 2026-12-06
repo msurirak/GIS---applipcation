@@ -43,8 +43,20 @@ The header switches between **Simple**, **Pro** and **Engine** mode.
 ### Simple mode (step by step)
 
 1. **Districts:** click the districts you want on the map and pick a level of detail: 90 m (fast), 60 m (normal), 30 m (fine), 15 m or 10 m (finer, finest). The panel shows how many cells that is and roughly how long it takes; levels that would be too big for your selection are greyed out. The rest of Bangkok runs at 180 m alongside, so neighbouring districts still send their water in, and the map shows both.
-2. **Rain:** paint rain on the map with a brush. Each stroke adds rain, so painting over the same place again makes it heavier (strokes stack). You can set brush size and rain per stroke, and use Erase, Undo, Clear, *Add … over my districts*, how long it rains, and steady or storm-peak rain. On a phone, use *Move map* in the hint to pan.
+2. **Rain:** pick ready-made rain (light, moderate, heavy or very heavy by the Thai Meteorological Department's classes, spread where it usually rains more, or the last 24 hours as measured) or paint rain on the map with a brush. Each stroke adds rain, so painting over the same place again makes it heavier (strokes stack). You can set brush size and rain per stroke, and use Erase, Undo, Clear, *Add … over my districts*, how long it rains, and steady or storm-peak rain. On a phone, use *Move map* in the hint to pan.
 3. **Run:** choose street drains (clean / normal / blocked), pumping stations (all working / half broken) and the Chao Phraya (normal / high tide), then press **Run simulation**. Results, causes, *Try a fix* and the run comparison appear below. The real event comes back as a swipe overlay for this step.
+
+### Data layers, pinned cards and the Data tab
+
+- **Layers → Bangkok · official BMA data:** pumping stations with their rated capacity, floodgates (BMA and RID), retention ponds and monkey cheeks with storage volume, drainage tunnels and flood walls, the BMA canal register, 81,000 drain pipes with sizes (zoom in), rain, canal-level, flow and road-flood gauges, flood weak points, the 22,082 Traffy flood reports from 25 Sep 2026 (heat map) and districts coloured by reports per km². These are read live from the BMA GIS server.
+- **Layers → Thailand · live and open data:** water level at about 800 river and canal stations (coloured by how full the river is), rain in the last 24 hours at about 5,000 gauges (ThaiWater), rivers and canals and pumping stations from OpenStreetMap. **Go to → Thailand** zooms out to the whole country. The flood simulation itself stays Bangkok-only.
+- **Click anything** for a card. Numbers are tagged *measured*, *worked out* or *model*. **Pin** keeps a card open (Shift+click pins straight away); pinned cards show what was measured there next to the simulated depth, timing and cause at the same spot, and follow the timeline.
+- A Chao Phraya water-level card has **Use … m as the river level**, which feeds the measured level into the next run.
+- **Data tab (Pro):** the fullest rivers in Thailand now, Bangkok districts ranked by past flooding and drainage (reports per km², BMA risk and weak points, pipes per km², pump capacity, and the simulated flooded share with its rank agreement), measured river level and rain to start a run from, and the sources.
+- Optional: put a free GISTDA API key in `VITE_GISTDA_API_KEY` (in `.env` or the Vercel project settings) to show flood recurrence 2011–2023 at any clicked point in Thailand.
+- `?layers=twLevels,bmaPumps&view=thailand` in the address switches layers on and zooms out, for sharing a view.
+
+Full list of sources, fields, gaps and limitations: [docs/data-sources.md](docs/data-sources.md).
 
 ### Pro mode (all settings)
 
@@ -108,6 +120,8 @@ The shares are turned into the reported 0–3 scale at 0.5% (a few streets), 4% 
 | `canals.geojson`, `osm_water_infrastructure.geojson` | © OpenStreetMap contributors (ODbL). |
 | `pumping_stations.geojson` | BMA pumping stations, Thailand open government data (data.go.th, `pump_sta`). |
 | `bma_flood_risk_points.geojson` | BMA flood-risk locations (ArcGIS Online public layer). |
+| (live, not stored) | BMA GIS server, ThaiWater API, OpenStreetMap (Esri OSM Asia layer, Overpass), GISTDA (optional key): see [docs/data-sources.md](docs/data-sources.md). |
+| `src/data/rain-pattern.ts` | 2025 annual rain at 120 BMA and HII gauges (ThaiWater), for the ready-made rain pattern. |
 | `subdistrict_flood_risk.geojson` | Subdistrict flood-risk scores and GISTDA flood history (ArcGIS Online public layer). |
 | `flood_2011_*.geojson` | MODIS 2011 flood extents (ArcGIS Online public layer). |
 
@@ -134,4 +148,8 @@ src/compare.ts       district figures and the reasons one district flooded more 
 src/ui/engine-panel.ts, compare-panel.ts, runs-panel.ts   Engine, Compare and saved-run panels
 src/data/sept2026.ts real-event reconstruction
 src/data/presets.ts  which districts each ready-made result covers
+src/data/sources.ts, live.ts, rain-pattern.ts   live data sources, fetching, ready-made rain
+src/map/extra-layers.ts   BMA and Thailand-wide data layers and their cards
+src/ui/pins.ts, data-panel.ts   pinned comparison cards and the Data tab
+docs/data-sources.md  data inventory, gaps and limitations
 ```
