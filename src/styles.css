@@ -486,3 +486,7 @@ body.terrain .badge.real .dot { background: #15803d; }
   body.terrain .terrain-legend .bands .sw { width: 16px; height: 10px; }
   body.terrain .terrain-legend .lod { display: none; }
 }
+/* the rain buttons wrap their text instead of running past a narrow sidebar */
+.grid2.quick { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.grid2.quick .btn { white-space: normal; min-width: 0; }
+.grid2.quick .btn > span:last-child { min-width: 0; }
