@@ -8,11 +8,11 @@ import { SimClient } from './sim/client.ts';
 import { Maps } from './map/maps.ts';
 import { $, svg, ICONS } from './ui/dom.ts';
 import { initPanels, renderPanel, renderTabs } from './ui/panels.ts';
-import { updateTerrainStats } from './ui/terrain-panel.ts';
+import { updateTerrainStats, updateTerrainRun } from './ui/terrain-panel.ts';
 import { initSimple, applySimpleStep, simpleScenario, goStep } from './ui/simple.ts';
 import { RainPainter } from './map/paint.ts';
 import { initTimeline, build as buildTimeline, update as updateTimeline, setFrame, setPlaying, followLive, resetFollow } from './ui/timeline.ts';
-import { initOverlays, renderLegend, renderLayers, renderModeHint, renderRealCard, showInspector, hideInspector, clearRealOverride, setSimpleNext, setCompareSetter, setPaintToggle } from './ui/overlays.ts';
+import { initOverlays, renderLegend, renderTerrainLegend, renderLayers, renderModeHint, renderRealCard, showInspector, hideInspector, clearRealOverride, setSimpleNext, setCompareSetter, setPaintToggle } from './ui/overlays.ts';
 import { summarize } from './analysis.ts';
 import { CLOG_PRESETS, DRAINAGE_PRESETS, RAIN_PRESETS } from './sim/presets.ts';
 import type { Ctx } from './ctx.ts';
@@ -46,7 +46,7 @@ applyStaticText();
 /** Real-event comparison: swipe over the simulation map, two maps side by side, or off. */
 function applyCompare(maps?: Maps) {
   // while choosing districts and painting rain the real event would only get in the way
-  const m = state.terrain || (state.simple && state.simpleCfg.step < 3) ? 'off' : state.compare;
+  const m = state.terrain ? 'side' : state.simple && state.simpleCfg.step < 3 ? 'off' : state.compare;
   for (const k of ['swipe', 'side', 'off']) document.body.classList.toggle(`compare-${k}`, m === k);
   for (const b of document.querySelectorAll<HTMLButtonElement>('#compareSeg button')) b.setAttribute('aria-pressed', String(b.dataset.cmp === state.compare));
   // the event card lives on whichever map shows the real event
@@ -110,6 +110,8 @@ async function boot() {
       renderPanel();
       return;
     }
+    // Terrain mode has no area tab: without chosen districts, run the whole city
+    if (state.terrain && state.area.mode === 'detail' && !state.area.districts.length) state.area.mode = 'city';
     if (state.area.mode === 'detail' && !state.area.districts.length) {
       state.tab = 'area';
       renderTabs(); renderPanel();
@@ -288,8 +290,8 @@ async function boot() {
     if (innerWidth <= 900) { state.sidebar = true; document.body.classList.add('sidebar-open'); }
   }
   for (const b of document.querySelectorAll<HTMLButtonElement>('#modeSeg button')) b.addEventListener('click', () => setMode(b.dataset.mode as 'simple' | 'pro' | 'engine' | 'terrain'));
-  maps.terrain.onDrawn = () => { if (state.terrain) { renderLegend(); updateTerrainStats(); } };
-  maps.terrain.onError = (msg) => console.warn('terrain:', msg);
+  maps.terrain.onDrawn = () => { if (state.terrain) { renderTerrainLegend(); updateTerrainStats(); } };
+  for (const ev of ['status', 'start', 'done'] as const) client.on(ev, () => { if (state.terrain) updateTerrainRun(); });
   if (state.terrain) maps.setTerrainMode(true);
   maps.onSwipeMove = (p) => {
     // labels at the top follow the divider, keep clear of the zoom and Layers buttons, and stack
