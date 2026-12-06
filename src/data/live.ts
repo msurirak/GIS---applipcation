@@ -1,6 +1,6 @@
 // Fetching the extra data: ArcGIS layers (BMA, OpenStreetMap), ThaiWater live readings, OpenStreetMap
 // pumping stations (Overpass) and GISTDA flood recurrence. Results are cached for the session.
-import { GISTDA_RECURRENCE, THAIWATER } from './sources.ts';
+import { THAIWATER } from './sources.ts';
 
 const mem = new Map<string, { t: number; v: Promise<unknown> }>();
 
@@ -145,25 +145,22 @@ export function loadThaiPumps(): Promise<ThPumps> {
   });
 }
 
-// ---------------------------------------------------------------- GISTDA flood recurrence (optional key)
-const GISTDA_KEY = ((import.meta.env.VITE_GISTDA_API_KEY as string | undefined) || '').trim();
-export const hasGistda = () => GISTDA_KEY.length > 10;
+// ---------------------------------------------------------------- GISTDA flood recurrence (key kept on the server)
+export interface FloodHistory { subdistrict?: string; district?: string; province?: string; total?: number; years: { year: number; freq: number }[] }
+let gistdaOn: Promise<boolean> | null = null;
+/** Whether this site's server has a GISTDA key (GISTDA_API_KEY in the Vercel settings). */
+export function gistdaEnabled(): Promise<boolean> {
+  gistdaOn ??= getJSON<{ enabled?: boolean }>(`${import.meta.env.BASE_URL}api/flood-history?check=1`, { timeoutMs: 8000 }).then((j) => !!j.enabled, () => false);
+  return gistdaOn;
+}
 
-/** Flood recurrence at a point (GISTDA, 2011–2023). Returns the flattened answer, or null without a key. */
-export function floodRecurrence(lon: number, lat: number): Promise<[string, string][] | null> {
-  if (!hasGistda()) return Promise.resolve(null);
-  const key = `gistda/${lon.toFixed(4)}/${lat.toFixed(4)}`;
-  return cached(key, 3600e3, async () => {
-    const j = await getJSON<unknown>(`${GISTDA_RECURRENCE}?lat=${lat.toFixed(6)}&lon=${lon.toFixed(6)}&api_key=${encodeURIComponent(GISTDA_KEY)}`, { timeoutMs: 20000 });
-    const rows: [string, string][] = [];
-    const walk = (o: unknown, path: string) => {
-      if (rows.length >= 10) return;
-      if (o && typeof o === 'object' && !Array.isArray(o)) for (const [k, v] of Object.entries(o)) walk(v, path ? `${path}.${k}` : k);
-      else if (Array.isArray(o)) o.slice(0, 3).forEach((v, i) => walk(v, `${path}[${i}]`));
-      else if (o !== null && o !== undefined && o !== '' && !/geom|coordinates|^type$/i.test(path)) rows.push([path.replace(/^(data|features\[0\]|properties)\.?/g, ''), String(o)]);
-    };
-    walk(j, '');
-    return rows;
+/** Flood years at a point (GISTDA, 2011–2023), or null when the server has no key. */
+export function floodRecurrence(lon: number, lat: number): Promise<FloodHistory[] | null> {
+  return gistdaEnabled().then((on) => {
+    if (!on) return null;
+    const key = `gistda/${lon.toFixed(4)}/${lat.toFixed(4)}`;
+    return cached(key, 3600e3, async () => (await getJSON<{ places?: FloodHistory[] }>(
+      `${import.meta.env.BASE_URL}api/flood-history?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}`, { timeoutMs: 25000 })).places || []);
   });
 }
 

@@ -8,7 +8,7 @@ import { type Ctx, districtName, fmt } from '../ctx.ts';
 import { sec, renderPanel } from './panels.ts';
 import { showInspector } from './overlays.ts';
 import { levelColor, levelText, PUMP_KINDS, type InfoCard } from '../map/extra-layers.ts';
-import { hasGistda, type WaterLevelStation } from '../data/live.ts';
+import { gistdaEnabled, type WaterLevelStation } from '../data/live.ts';
 import { observed24h, fieldGrid } from '../data/rain-pattern.ts';
 import { newZoneId } from '../sim/presets.ts';
 import { PAGE } from '../data/sources.ts';
@@ -257,9 +257,15 @@ function sourcesSection() {
     h('ul', { class: 'srcs' },
       li(a(PAGE.bmaGis, L('BMA GIS portal', 'ระบบ GIS กทม.')), L(': pumping stations, gates, ponds, tunnels, canals, 81,000 drain pipes, gauges, weak points, Traffy flood reports. Read live.', ': สถานีสูบน้ำ ประตูระบายน้ำ บึง อุโมงค์ คลอง ท่อระบายน้ำ 81,000 เส้น สถานีตรวจวัด จุดอ่อน และการแจ้งน้ำท่วม Traffy (อ่านสด)')),
       li(a(PAGE.thaiwater, 'ThaiWater (HII)'), L(': water level at about 800 stations and 24-hour rain at about 5,000 gauges across Thailand. Read live; 2025 annual rain for the typical pattern.', ': ระดับน้ำราว 800 สถานี และฝน 24 ชม. ราว 5,000 สถานีทั่วประเทศ (อ่านสด) และฝนรายปี 2568 สำหรับรูปแบบฝนปกติ')),
-      li(L('Provincial open data (Government Data Catalog of each province, via data.go.th): official pumping-station lists for 18 provinces, combined with BMA and RID stations and OpenStreetMap by this site\'s server.', 'ข้อมูลเปิดของจังหวัด (ระบบบัญชีข้อมูลจังหวัด ผ่าน data.go.th): รายชื่อสถานีสูบน้ำทางการ 18 จังหวัด รวมกับข้อมูล กทม. กรมชลประทาน และ OpenStreetMap โดยเซิร์ฟเวอร์ของเว็บไซต์นี้')),
+      li(L('Provincial open data (Government Data Catalog of each province, via data.go.th): official pumping-station lists from 20 provinces, combined with BMA and RID stations and OpenStreetMap by this site\'s server.', 'ข้อมูลเปิดของจังหวัด (ระบบบัญชีข้อมูลจังหวัด ผ่าน data.go.th): รายชื่อสถานีสูบน้ำทางการ 20 จังหวัด รวมกับข้อมูล กทม. กรมชลประทาน และ OpenStreetMap โดยเซิร์ฟเวอร์ของเว็บไซต์นี้')),
       li(a(PAGE.osm, 'OpenStreetMap'), L(': rivers and canals across Thailand (Esri\'s OSM layer) and pumping stations. Volunteer-made; not complete.', ': แม่น้ำและคลองทั่วประเทศ และสถานีสูบน้ำ (อาสาสมัคร ไม่ครบถ้วน)')),
-      li(a(PAGE.gistdaKey, 'GISTDA'), hasGistda() ? L(': flood recurrence 2011–2023 at any clicked point.', ': พื้นที่น้ำท่วมซ้ำซาก 2554–2566 ณ จุดที่คลิก') : L(': flood recurrence 2011–2023 needs a free API key (VITE_GISTDA_API_KEY); not set.', ': พื้นที่น้ำท่วมซ้ำซากต้องใช้ API key (VITE_GISTDA_API_KEY) ยังไม่ได้ตั้ง')),
+      li(a(PAGE.gistdaKey, 'GISTDA'), (() => {
+        const s = h('span', null, L(': flood years 2011–2023 from satellite maps…', ': ปีที่น้ำท่วม 2554–2566 จากภาพดาวเทียม…'));
+        gistdaEnabled().then((on) => { s.textContent = on
+          ? L(': flood years 2011–2023 from satellite maps, at any clicked point in Thailand.', ': ปีที่น้ำท่วม 2554–2566 จากภาพดาวเทียม ณ จุดที่คลิกทั่วประเทศ')
+          : L(': flood years 2011–2023 need a free GISTDA key, set as GISTDA_API_KEY in the Vercel project; not set yet.', ': ปีที่น้ำท่วม 2554–2566 ต้องใช้ API key ของ GISTDA (ตั้งเป็น GISTDA_API_KEY ในโปรเจกต์ Vercel) ยังไม่ได้ตั้ง'); });
+        return s;
+      })()),
       li(L('Not readable by other apps (linked instead): ', 'แอปอื่นอ่านไม่ได้ (ให้ลิงก์แทน): '), a(PAGE.bmaFlow, L('BMA canal flow', 'อัตราการไหลในคลอง กทม.')), ', ', a(PAGE.bmaMonkey, L('monkey-cheek storage now', 'ปริมาณน้ำในแก้มลิง')), ', ', a(PAGE.bmaNow, 'BMA NOW'), '.'),
     ),
     h('p', { class: 'help' }, a(PAGE.docs, L('Full list of datasets, fields, gaps and limitations', 'รายการข้อมูล ฟิลด์ ข้อจำกัด และข้อมูลที่ยังขาด'))));
