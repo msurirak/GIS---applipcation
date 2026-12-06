@@ -13,6 +13,7 @@ import { comparePanel } from './compare-panel.ts';
 import { enginePanel } from './engine-panel.ts';
 import { presetsSection, saveSection } from './runs-panel.ts';
 import { dataPanel } from './data-panel.ts';
+import { terrainPanel } from './terrain-panel.ts';
 import { QUICK_RAIN, TMD_CLASSES, fieldGrid, rateFor, typicalWeight } from '../data/rain-pattern.ts';
 
 let ctx: Ctx;
@@ -42,7 +43,7 @@ export function setSimpleRenderer(fn: () => HTMLElement) { simpleRenderer = fn; 
 
 export function renderTabs() {
   const nav = document.getElementById('tabs')!;
-  nav.hidden = state.simple;
+  nav.hidden = state.simple || state.terrain;
   if (state.tab === 'engine' && !state.engine) state.tab = 'rain';
   nav.classList.toggle('many', state.engine);
   nav.replaceChildren(...TABS.filter((tb) => !tb.engineOnly || state.engine).map((tb) => h('button', {
@@ -53,7 +54,7 @@ export function renderTabs() {
 
 export function renderPanel() {
   const scroll = panel.scrollTop;
-  const body = state.simple && simpleRenderer ? simpleRenderer()
+  const body = state.terrain ? terrainPanel(ctx) : state.simple && simpleRenderer ? simpleRenderer()
     : state.tab === 'rain' ? rainPanel() : state.tab === 'drain' ? drainPanel() : state.tab === 'area' ? areaPanel()
       : state.tab === 'compare' ? comparePanel(ctx) : state.tab === 'engine' ? enginePanel(ctx) : state.tab === 'data' ? dataPanel() : resultsPanel();
   panel.replaceChildren(body);

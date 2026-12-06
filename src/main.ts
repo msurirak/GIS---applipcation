@@ -8,6 +8,7 @@ import { SimClient } from './sim/client.ts';
 import { Maps } from './map/maps.ts';
 import { $, svg, ICONS } from './ui/dom.ts';
 import { initPanels, renderPanel, renderTabs } from './ui/panels.ts';
+import { updateTerrainStats } from './ui/terrain-panel.ts';
 import { initSimple, applySimpleStep, simpleScenario, goStep } from './ui/simple.ts';
 import { RainPainter } from './map/paint.ts';
 import { initTimeline, build as buildTimeline, update as updateTimeline, setFrame, setPlaying, followLive, resetFollow } from './ui/timeline.ts';
@@ -45,7 +46,7 @@ applyStaticText();
 /** Real-event comparison: swipe over the simulation map, two maps side by side, or off. */
 function applyCompare(maps?: Maps) {
   // while choosing districts and painting rain the real event would only get in the way
-  const m = state.simple && state.simpleCfg.step < 3 ? 'off' : state.compare;
+  const m = state.terrain || (state.simple && state.simpleCfg.step < 3) ? 'off' : state.compare;
   for (const k of ['swipe', 'side', 'off']) document.body.classList.toggle(`compare-${k}`, m === k);
   for (const b of document.querySelectorAll<HTMLButtonElement>('#compareSeg button')) b.setAttribute('aria-pressed', String(b.dataset.cmp === state.compare));
   // the event card lives on whichever map shows the real event
@@ -257,22 +258,26 @@ async function boot() {
 
   // ---------------------------------------------------------------- header controls
   // Simple / Pro / Engine switch
-  const modeNow = () => (state.simple ? 'simple' : state.engine ? 'engine' : 'pro');
+  const modeNow = () => (state.terrain ? 'terrain' : state.simple ? 'simple' : state.engine ? 'engine' : 'pro');
   const applyModeSeg = () => {
     for (const b of document.querySelectorAll<HTMLButtonElement>('#modeSeg button')) b.setAttribute('aria-pressed', String(b.dataset.mode === modeNow()));
     document.body.classList.toggle('engine', state.engine && !state.simple);
+    document.body.classList.toggle('terrain', state.terrain);
   };
   applyModeSeg();
-  function setMode(mode: 'simple' | 'pro' | 'engine') {
+  function setMode(mode: 'simple' | 'pro' | 'engine' | 'terrain') {
     if (mode === modeNow()) return;
     const wasSimple = state.simple;
     state.simple = mode === 'simple';
     state.engine = mode === 'engine';
+    state.terrain = mode === 'terrain';
     remember('bfs.mode', mode);
     // a Simple-mode run is set up differently; switching between Pro and Engine keeps the run going
     if (client.status.running && wasSimple !== state.simple) client.cancel();
     if (state.engine) { if (state.overlay === 'depth') state.overlay = 'ground'; state.tab = 'engine'; }
     else { if (state.overlay === 'ground') state.overlay = 'depth'; if (state.tab === 'engine') state.tab = 'results'; }
+    maps.setTerrainMode(state.terrain);
+    applyCompare(maps);
     applyModeSeg();
     hideInspector();
     maps.cancelDraw();
@@ -282,7 +287,10 @@ async function boot() {
     maps.renderLevelBoxes(client.result);
     if (innerWidth <= 900) { state.sidebar = true; document.body.classList.add('sidebar-open'); }
   }
-  for (const b of document.querySelectorAll<HTMLButtonElement>('#modeSeg button')) b.addEventListener('click', () => setMode(b.dataset.mode as 'simple' | 'pro' | 'engine'));
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#modeSeg button')) b.addEventListener('click', () => setMode(b.dataset.mode as 'simple' | 'pro' | 'engine' | 'terrain'));
+  maps.terrain.onDrawn = () => { if (state.terrain) { renderLegend(); updateTerrainStats(); } };
+  maps.terrain.onError = (msg) => console.warn('terrain:', msg);
+  if (state.terrain) maps.setTerrainMode(true);
   maps.onSwipeMove = (p) => {
     // labels at the top follow the divider, keep clear of the zoom and Layers buttons, and stack
     // when there is no room side by side (phones)

@@ -29,6 +29,7 @@ import type { FrameInfo } from '../sim/run.ts';
 import { TUNNELS, type RainZoneDef } from '../sim/presets.ts';
 import { eventDayAt, EVENT_ROADS } from '../data/sept2026.ts';
 import { ExtraLayers, type InfoCard } from './extra-layers.ts';
+import { TerrainLayer } from './terrain.ts';
 
 const BASE = import.meta.env.BASE_URL;
 const WGS84 = { wkid: 4326 };
@@ -77,6 +78,8 @@ export class Maps {
   real!: MapView;
   /** official BMA and Thailand-wide data layers */
   extra!: ExtraLayers;
+  /** Terrain mode: height of the ground across Thailand */
+  terrain!: TerrainLayer;
   meta: GridMeta;
   districtPolys = new Map<number, Polygon>();
   private cityOutline: Polygon | null = null;
@@ -146,6 +149,7 @@ export class Maps {
       layers: [L.flood2011, this.swipeSeverity, this.flood, L.districtsFill, L.canals, L.districts, L.levelBox, this.swipeRoads, L.zones, L.selection, L.subdistrict, L.risk, L.links, L.route, L.infra, L.sketch],
     });
     this.sim = new MapView({ container: simEl, map: simMap, ...common() });
+    this.terrain = new TerrainLayer(this.sim);
     this.extra = new ExtraLayers(this.sim, this.meta, {
       districtPolys: this.districtPolys,
       districtAt: (lon, lat) => this.districtAt(lon, lat),
@@ -222,9 +226,9 @@ export class Maps {
     L.canals.visible = s.canals && !s.flow;
     if (this.flowLines) { this.flowLines.visible = s.flow; this.flowArrows!.visible = s.flow; this.riverLine!.visible = s.flow; }
     L.links.visible = s.links;
-    L.levelBox.visible = state.engine;
+    L.levelBox.visible = state.engine && !state.terrain;
     L.infra.visible = s.infra;
-    L.zones.visible = s.zones && !state.simple;
+    L.zones.visible = s.zones && !state.simple && !state.terrain;
     L.risk.visible = s.risk;
     L.flood2011.visible = s.flood2011;
     L.subdistrict.visible = s.subdistrict;
@@ -572,8 +576,8 @@ export class Maps {
       this.swipeSeverity.visible = false;
       this.swipeRoads.visible = false;
       // the widget hides trailing layers on one side; make sure they show everywhere again
-      this.flood.visible = true;
-      (this.layers.districtsFill as GraphicsLayer).visible = true;
+      this.flood.visible = !state.terrain;
+      (this.layers.districtsFill as GraphicsLayer).visible = !state.terrain;
     }
   }
   swipePosition = 50;
@@ -650,6 +654,14 @@ export class Maps {
   districtAt(lon: number, lat: number): number | null {
     for (const [id, poly] of this.districtPolys) if (poly.contains(new Point({ longitude: lon, latitude: lat }))) return id;
     return null;
+  }
+
+  /** Terrain mode hides the simulated water and shows the height of the ground instead. */
+  setTerrainMode(on: boolean) {
+    this.terrain.setOn(on);
+    this.flood.visible = !on;
+    (this.layers.districtsFill as GraphicsLayer).visible = !on;
+    this.setLayers();
   }
 
   /** Bangkok (the simulated area) or the whole of Thailand. */
