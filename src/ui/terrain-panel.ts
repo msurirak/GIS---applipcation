@@ -3,6 +3,8 @@
 import { h, svg, ICONS } from './dom.ts';
 import { pick, t, type Key } from '../i18n.ts';
 import { state, emit, type Overlay } from '../store.ts';
+import { MONITOR_KEYS, type ExtraKey } from '../map/extra-layers.ts';
+import { chooseView } from './overlays.ts';
 import { type Ctx, fmt } from '../ctx.ts';
 import { sec, renderPanel, quickRainButtons } from './panels.ts';
 import { newZoneId } from '../sim/presets.ts';
@@ -11,6 +13,7 @@ import { TMD_CLASSES, fieldGrid } from '../data/rain-pattern.ts';
 const L = (en: string, th: string) => pick({ en, th });
 let statsEl: HTMLElement | null = null;
 let runEl: HTMLElement | null = null;
+let stationsEl: HTMLElement | null = null;
 let lastCtx: Ctx | null = null;
 let waterLevel = 2; // remembered while the tint is off
 
@@ -51,6 +54,36 @@ function runBody(ctx: Ctx): Node[] {
 export function updateTerrainStats() {
   if (statsEl?.isConnected && lastCtx) statsEl.replaceChildren(...statsBody(lastCtx));
 }
+const STATIONS: Record<string, { en: string; th: string; sub: [string, string] }> = {
+  twLevels: { en: 'River and canal water levels', th: 'ระดับน้ำแม่น้ำและคลอง', sub: ['ThaiWater, live · about 800 stations across Thailand', 'ThaiWater สด · ราว 800 สถานีทั่วประเทศ'] },
+  twRain: { en: 'Rain in the last 24 hours', th: 'ฝน 24 ชั่วโมงล่าสุด', sub: ['ThaiWater, live · about 5,000 gauges', 'ThaiWater สด · ราว 5,000 สถานี'] },
+  bmaGauges: { en: 'Bangkok gauges', th: 'สถานีวัด กทม.', sub: ['BMA · rain, canal flow and level, road flooding', 'กทม. · ฝน อัตราไหลและระดับน้ำคลอง น้ำท่วมถนน'] },
+};
+
+function stationsBody(ctx: Ctx): Node[] {
+  const ex = ctx.maps.extra;
+  const set = (key: ExtraKey, on: boolean) => { state.extra[key] = on; ex.setVisible(key, on); ctx.maps.refreshMirrors(); updateTerrainStations(); };
+  const allOn = MONITOR_KEYS.every((k) => state.extra[k]);
+  return [
+    h('label', { class: 'check', style: 'display:flex;gap:8px;align-items:center;margin:2px 0 8px;font-weight:600' },
+      (() => { const b = h('input', { type: 'checkbox', checked: allOn }); b.addEventListener('change', () => { for (const k of MONITOR_KEYS) set(k, b.checked); }); return b; })(),
+      L('Show all monitoring stations', 'แสดงสถานีตรวจวัดทั้งหมด')),
+    ...MONITOR_KEYS.map((key) => {
+      const it = STATIONS[key], on = !!state.extra[key], st = ex.status.get(key);
+      const box = h('input', { type: 'checkbox', checked: on });
+      box.addEventListener('change', () => set(key, box.checked));
+      const status = on && st ? (st.state === 'loading' ? L('loading…', 'กำลังโหลด…') : st.state === 'error' ? L(`could not load: ${st.text || ''}`, `โหลดไม่ได้: ${st.text || ''}`) : st.text || '') : L(it.sub[0], it.sub[1]);
+      return h('label', { class: 'check', style: 'display:flex;gap:8px;align-items:flex-start;margin:5px 0 5px 4px' }, box,
+        h('span', null, h('span', { style: 'display:block' }, L(it.en, it.th)), h('small', { class: 'note', style: `display:block;margin:1px 0 0;${st?.state === 'error' && on ? 'color:var(--danger, #dc2626)' : ''}` }, status)));
+    }),
+    h('p', { class: 'help', style: 'margin-top:6px' }, L('Stations show on the terrain and on the simulation. Click one for its latest reading.', 'สถานีจะแสดงบนแผนที่ภูมิประเทศและแผนที่จำลอง คลิกเพื่อดูค่าล่าสุด')),
+  ];
+}
+/** Called when a station layer starts or finishes loading. */
+export function updateTerrainStations() {
+  if (stationsEl?.isConnected && lastCtx) stationsEl.replaceChildren(...stationsBody(lastCtx));
+}
+
 /** Called when the simulation starts, moves on or finishes. */
 export function updateTerrainRun() {
   if (runEl?.isConnected && lastCtx) runEl.replaceChildren(...runBody(lastCtx));
@@ -62,16 +95,21 @@ export function terrainPanel(ctx: Ctx): HTMLElement {
   const s = tr.settings;
   statsEl = h('div', null, ...statsBody(ctx));
   runEl = h('div', null, ...runBody(ctx));
+  stationsEl = h('div', null, ...stationsBody(ctx));
+  // section names follow the view: two maps, a line on one map, or terrain only
+  const view = state.terrainCompare;
+  const leftName = view === 'side' ? L('Left map', 'แผนที่ซ้าย') : view === 'swipe' ? L('Left of the line', 'ด้านซ้ายของเส้น') : L('Map', 'แผนที่');
+  const rightName = view === 'side' ? L('Right map', 'แผนที่ขวา') : view === 'swipe' ? L('Right of the line', 'ด้านขวาของเส้น') : '';
   const redo = () => renderPanel();
 
   // ---- left map: terrain
   const waterOn = s.water !== null;
   const waterChoice = waterOn ? (([1, 2, 5, 10] as const).find((v) => v === s.water) ?? -1) : 0;
-  const left = sec(sideHead('left', L('Left map · Height of the ground', 'แผนที่ซ้าย · ความสูงของพื้นดิน')),
+  const left = sec(sideHead('left', `${leftName} · ${L('Height of the ground', 'ความสูงของพื้นดิน')}`),
     field(L('Colours', 'สี'),
       seg([{ v: 'bands', label: L('Height bands', 'แบ่งช่วงความสูง') }, { v: 'fit', label: L('More detail here', 'ละเอียดตามที่เห็น') }] as const, s.colours, (v) => { tr.set({ colours: v }); redo(); }),
       h('p', { class: 'help' }, s.colours === 'bands'
-        ? L('Fixed bands from below sea level to mountain tops, the same everywhere. The legend is on the left map.', 'ช่วงสีคงที่ตั้งแต่ต่ำกว่าระดับทะเลถึงยอดเขา เหมือนกันทุกที่ ดูคำอธิบายสีบนแผนที่ซ้าย')
+        ? L('Fixed bands from below sea level to mountain tops, the same everywhere. The legend is on the map.', 'ช่วงสีคงที่ตั้งแต่ต่ำกว่าระดับทะเลถึงยอดเขา เหมือนกันทุกที่ ดูคำอธิบายสีบนแผนที่')
         : L('Colours stretch over the heights on screen, so small differences show. They change as you move.', 'สีปรับตามความสูงที่เห็นบนจอ จึงเห็นความต่างเล็ก ๆ ได้ และจะเปลี่ยนเมื่อเลื่อนแผนที่'))),
     field(L('Hill shading', 'เงาภูเขา'),
       seg([{ v: 0, label: L('Off', 'ปิด') }, { v: 0.6, label: L('Light', 'อ่อน') }, { v: 1.2, label: L('Strong', 'เข้ม') }], s.shade === 0 ? 0 : s.shade < 0.9 ? 0.6 : 1.2, (v) => { tr.set({ shade: v }); redo(); })),
@@ -90,14 +128,15 @@ export function terrainPanel(ctx: Ctx): HTMLElement {
         });
         return h('div', { class: 'field', style: 'margin-top:6px' }, h('label', null, h('span', null, L('Exact height', 'ระดับที่ต้องการ')), val), input);
       })() : null,
-      h('p', { class: 'help' }, L('Only compares heights: it ignores dikes, pumps and whether water can reach a place. The right map shows a real simulation.', 'เทียบความสูงเท่านั้น ไม่คิดคันกั้นน้ำ เครื่องสูบน้ำ หรือว่าน้ำไปถึงหรือไม่ แผนที่ขวาคือการจำลองจริง'))),
+      h('p', { class: 'help' }, L('Only compares heights: it ignores dikes, pumps and whether water can reach a place. The flood simulation is the real model.', 'เทียบความสูงเท่านั้น ไม่คิดคันกั้นน้ำ เครื่องสูบน้ำ หรือว่าน้ำไปถึงหรือไม่ การจำลองน้ำท่วมคือแบบจำลองจริง'))),
     statsEl,
   );
 
   // ---- right map: flood simulation
   const g = ctx.meta.coarse;
   const shows: { v: Overlay; key: Key }[] = [{ v: 'depth', key: 'ov.depth' }, { v: 'max', key: 'ov.max' }, { v: 'duration', key: 'ov.duration' }, { v: 'district', key: 'ov.district' }];
-  const right = sec(sideHead('right', L('Right map · Flood simulation (Bangkok)', 'แผนที่ขวา · จำลองน้ำท่วม (กรุงเทพฯ)')),
+  const right = sec(sideHead('right', rightName ? `${rightName} · ${L('Flood simulation (Bangkok)', 'จำลองน้ำท่วม (กรุงเทพฯ)')}` : L('Flood simulation (Bangkok)', 'จำลองน้ำท่วม (กรุงเทพฯ)')),
+    view === 'off' ? h('p', { class: 'help' }, L('Hidden while the view is Terrain only. Pick Split or Swipe above to see it next to the terrain.', 'ซ่อนอยู่ขณะดูภูมิประเทศอย่างเดียว เลือกแบ่งจอหรือสไลด์ด้านบนเพื่อดูคู่กับภูมิประเทศ')) : null,
     field(L('Rain — one click runs the simulation', 'ฝน — คลิกครั้งเดียวเริ่มจำลอง'),
       quickRainButtons((q, f) => {
         const sc = state.scenario;
@@ -127,10 +166,15 @@ export function terrainPanel(ctx: Ctx): HTMLElement {
     h('button', { type: 'button', class: 'chip', onclick: () => go([98.95, 8.2], 8) }, L('Andaman coast', 'ชายฝั่งอันดามัน')));
 
   return h('div', null,
-    h('p', { class: 'help', style: 'margin:2px 2px 12px' }, L(
-      'Split screen: ground height on the left, the flood simulation on the right. The two maps move together. Click either map for details.',
-      'แบ่งจอ: ความสูงพื้นดินด้านซ้าย การจำลองน้ำท่วมด้านขวา แผนที่ทั้งสองเลื่อนไปพร้อมกัน คลิกแผนที่ใดก็ได้เพื่อดูรายละเอียด')),
+    sec(L('View', 'มุมมอง'),
+      seg([{ v: 'side', label: L('Split', 'แบ่งจอ') }, { v: 'swipe', label: L('Swipe', 'สไลด์') }, { v: 'off', label: L('Terrain only', 'ภูมิประเทศอย่างเดียว') }] as const, view, (v) => chooseView(v)),
+      h('p', { class: 'help' }, view === 'side'
+        ? L('Two maps side by side that move together: ground height on the left, the flood simulation on the right.', 'สองแผนที่คู่กันที่เลื่อนไปพร้อมกัน: ความสูงพื้นดินด้านซ้าย การจำลองน้ำท่วมด้านขวา')
+        : view === 'swipe'
+          ? L('One map with a line you drag: ground height on the left of it, the flood simulation on the right.', 'แผนที่เดียวมีเส้นให้ลาก: ความสูงพื้นดินด้านซ้ายของเส้น การจำลองน้ำท่วมด้านขวา')
+          : L('One full-size map with the height of the ground only.', 'แผนที่เต็มจอแสดงความสูงพื้นดินอย่างเดียว'))),
     left,
+    sec(L('Monitoring stations', 'สถานีตรวจวัด'), stationsEl),
     right,
     sec(L('Both maps · Go to', 'ทั้งสองแผนที่ · ไปที่'), places),
     h('details', { class: 'more' }, h('summary', null, L('Where the heights come from', 'ที่มาของข้อมูลความสูง')),
