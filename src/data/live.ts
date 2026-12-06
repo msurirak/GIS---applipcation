@@ -155,7 +155,8 @@ export function loadOsmPumps(): Promise<OsmPump[]> {
         return items;
       } catch (e) { lastErr = e; }
     }
-    throw new Error(`OpenStreetMap servers are busy (${(lastErr as Error)?.message || 'error'}); try again later`);
+    console.warn('Overpass:', lastErr);
+    throw new Error('the public OpenStreetMap servers are busy right now; switch the layer off and on again later');
   });
 }
 

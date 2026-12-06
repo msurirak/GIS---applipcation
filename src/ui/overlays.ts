@@ -180,7 +180,7 @@ export function showInspector(hit: MapHit) {
   let extraNote = '';
   const ask = ++inspectSeq;
   // what a pinned copy of this card shows (the simulation part is added by the pin itself)
-  const pinCard: InfoCard = { title: '', kind: 'place', rows: [], lon: hit.lon, lat: hit.lat, source: Lx('Simulation map', 'แผนที่จำลอง') };
+  const pinCard: InfoCard = { title: '', kind: 'place', rows: [], lon: hit.lon, lat: hit.lat, source: hit.pumpId || hit.tunnelId ? Lx('Simulation model', 'แบบจำลอง') : Lx('BMA GIS · ThaiWater', 'GIS กทม. · ThaiWater') };
   let evidence: Promise<CardRow[]> | null = null;
 
   if (hit.pumpId) {
