@@ -463,12 +463,17 @@ details.more .kv.raw dd { text-align: left; font-weight: 400; word-break: break-
 .pump-search { width: 100%; height: 32px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); color: var(--text); padding: 0 10px; font-size: 13px; margin-bottom: 6px; }
 
 /* Terrain mode: split screen, height of the ground on the left, flood simulation on the right */
-body.terrain .compare-ctl, body.terrain .layers-pop .cmp-only, body.terrain #realCard { display: none !important; }
+body.terrain .compare-ctl, body.terrain .layers-pop .cmp-only, body.left-terrain #realCard { display: none !important; }
 body.terrain .logo { background: color-mix(in srgb, #15803d 18%, var(--accent-soft)); color: #15803d; }
 .badge .terrain-only { display: none; }
-body.terrain .badge.real [data-i18n="map.real"] { display: none; }
+body.terrain .badge.real .left-pick { display: none; }
 body.terrain .badge.real .terrain-only { display: inline; }
-body.terrain .badge.real .dot { background: #15803d; }
+body.left-terrain .badge.real .dot { background: #15803d; }
+/* the left map's badge is a switch: real event or terrain */
+.badge .left-pick { display: inline-flex; gap: 2px; }
+.badge .left-pick button { border: 0; background: none; color: var(--muted); font: inherit; font-weight: 600; padding: 2px 8px; border-radius: 99px; cursor: pointer; }
+.badge .left-pick button[aria-pressed="true"] { background: var(--accent-soft); color: var(--text); }
+.badge .left-pick button:hover { color: var(--text); }
 .terrain-legend { left: 12px; right: auto; width: 180px; min-width: 0; }
 .terrain-legend .bands .row { margin: 1px 0; font-size: 11.5px; }
 .terrain-legend .bands .sw { width: 22px; height: 13px; border-radius: 3px; }
@@ -480,11 +485,11 @@ body.terrain .badge.real .dot { background: #15803d; }
 .side-icon.right { background: #2563eb; }
 /* phones: keep a small height legend (other legends are hidden there) and give each stacked map room */
 @media (max-width: 520px) {
-  body.terrain .legend.terrain-legend { display: block; left: 8px; bottom: 8px; width: 128px; padding: 6px 8px; font-size: 10.5px; }
-  body.terrain .terrain-legend h4 { font-size: 10.5px; margin-bottom: 3px; }
-  body.terrain .terrain-legend .bands .row { font-size: 10px; margin: 0; }
-  body.terrain .terrain-legend .bands .sw { width: 16px; height: 10px; }
-  body.terrain .terrain-legend .lod { display: none; }
+  body.left-terrain .legend.terrain-legend { display: block; left: 8px; bottom: 8px; width: 128px; padding: 6px 8px; font-size: 10.5px; }
+  body.left-terrain .terrain-legend h4 { font-size: 10.5px; margin-bottom: 3px; }
+  body.left-terrain .terrain-legend .bands .row { font-size: 10px; margin: 0; }
+  body.left-terrain .terrain-legend .bands .sw { width: 16px; height: 10px; }
+  body.left-terrain .terrain-legend .lod { display: none; }
 }
 /* the rain buttons wrap their text instead of running past a narrow sidebar */
 .grid2.quick { grid-template-columns: repeat(2, minmax(0, 1fr)); }
