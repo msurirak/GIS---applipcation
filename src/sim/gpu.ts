@@ -478,7 +478,7 @@ export async function floodGpu(): Promise<GPUDevice | null> {
     const err = await device.popErrorScope();
     if (err) throw new Error(err.message);
     pipelines.set(device, Object.fromEntries(entries) as Record<Kernel, GPUComputePipeline>);
-    device.addEventListener('uncapturederror', (e) => console.warn('GPU error:', (e as GPUUncapturedErrorEvent).error.message));
+    if (typeof device.addEventListener === 'function') device.addEventListener('uncapturederror', (e) => console.warn('GPU error:', (e as GPUUncapturedErrorEvent).error.message));
     return device;
   } catch (err) {
     console.warn('Flood engine stays on the CPU:', err);
