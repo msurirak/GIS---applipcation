@@ -28,6 +28,7 @@
         <button type="button" data-mode="simple" data-i18n="mode.simple"></button>
         <button type="button" data-mode="pro" data-i18n="mode.pro"></button>
         <button type="button" data-mode="engine" data-i18n="mode.engine"></button>
+        <button type="button" data-mode="terrain" data-i18n="mode.terrain"></button>
       </div>
       <div class="compare-ctl">
         <span class="switch-label" data-i18n="header.compare"></span>
@@ -54,8 +55,9 @@
         <div class="maps" id="maps">
           <section class="mapwrap" id="realWrap">
             <div class="map" id="mapReal"></div>
-            <div class="badge real"><span class="dot"></span><span data-i18n="map.real"></span></div>
+            <div class="badge real"><span class="dot"></span><span data-i18n="map.real"></span><span class="terrain-only" data-i18n="mode.terrain"></span></div>
             <div class="card real-card" id="realCard"></div>
+            <div class="card legend terrain-legend" id="terrainLegend" hidden></div>
           </section>
           <section class="mapwrap" id="simWrap">
             <div class="map" id="mapSim"></div>
@@ -66,6 +68,7 @@
             <div class="layers-box" id="layersBox"></div>
             <div class="card legend" id="legend"></div>
             <div class="card inspector" id="inspector" hidden></div>
+            <div class="pins" id="pins" hidden></div>
           </section>
           <div class="loading" id="loading"><div class="spinner"></div><span>Loading Bangkok…</span></div>
         </div>

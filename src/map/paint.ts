@@ -115,6 +115,17 @@ export class RainPainter {
     this.onChange?.();
   }
 
+  /** Replace the painted rain with a field: mm/h at each cell centre (ready-made and measured rain). */
+  setField(f: (lon: number, lat: number) => number) {
+    this.pushUndo();
+    for (let y = 0; y < this.ny; y++) {
+      const lat = this.lat1 - (y + 0.5) * this.cell;
+      for (let x = 0; x < this.nx; x++) this.data[y * this.nx + x] = Math.max(0, Math.min(MAX_RATE, f(this.lon0 + (x + 0.5) * this.cell, lat)));
+    }
+    this.render();
+    this.onChange?.();
+  }
+
   /** A single dab, e.g. from a click without dragging. */
   dab(lon: number, lat: number) {
     if (this.brush.tool === 'move') return;

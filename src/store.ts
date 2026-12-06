@@ -1,7 +1,7 @@
 import type { Lang } from './i18n.ts';
 import { defaultScenario, type Scenario } from './sim/presets.ts';
 
-export type Tab = 'rain' | 'drain' | 'area' | 'results' | 'compare' | 'engine';
+export type Tab = 'rain' | 'drain' | 'area' | 'results' | 'compare' | 'engine' | 'data';
 export type Overlay = 'depth' | 'max' | 'start' | 'duration' | 'cause' | 'district' | 'ground';
 export type MapMode =
   | { kind: 'inspect' }
@@ -26,12 +26,15 @@ export interface SimpleCfg {
   drains: 'clean' | 'normal' | 'blocked';
   pumps: 'ok' | 'some';
   river: 'normal' | 'high';
+  /** a measured Chao Phraya level picked from ThaiWater (overrides the normal / high choice) */
+  riverStage?: { stage: number; label: string } | null;
 }
 
 export interface AppState {
   lang: Lang;
   simple: boolean; // Simple mode (step by step, paint the rain) or Pro mode (all settings)
   engine: boolean; // Engine view: Pro mode plus the height map and what the solver is doing
+  terrain: boolean; // Terrain mode: the ground of all of Thailand coloured by height
   simpleCfg: SimpleCfg;
   theme: 'light' | 'dark';
   compare: 'swipe' | 'side' | 'off';
@@ -45,6 +48,8 @@ export interface AppState {
   speed: number;
   mapMode: MapMode;
   layers: Layers;
+  /** extra data layers (BMA, ThaiWater, OpenStreetMap) that are switched on */
+  extra: Record<string, boolean>;
   selectedDistrict: number | null; // for per-district drainage settings
   history: HistoryRow[];
 }
@@ -56,8 +61,9 @@ const prefersDark = typeof matchMedia !== 'undefined' && matchMedia('(prefers-co
 
 export const state: AppState = {
   lang: (read('bfs.lang') as Lang) || 'en',
-  simple: !['pro', 'engine'].includes(read('bfs.mode') || ''),
+  simple: !['pro', 'engine', 'terrain'].includes(read('bfs.mode') || ''),
   engine: read('bfs.mode') === 'engine',
+  terrain: read('bfs.mode') === 'terrain',
   simpleCfg: { step: 1, districts: [], factor: 2, sub: 1, durationH: 2, profile: 'steady', drains: 'normal', pumps: 'ok', river: 'normal' },
   theme: (read('bfs.theme') as 'light' | 'dark') || (prefersDark ? 'dark' : 'light'),
   compare: (['swipe', 'side', 'off'].includes(read('bfs.compare2') || '') ? read('bfs.compare2') : 'swipe') as 'swipe' | 'side' | 'off',
@@ -71,6 +77,7 @@ export const state: AppState = {
   speed: 1,
   mapMode: { kind: 'inspect' },
   layers: { canals: true, infra: true, zones: true, risk: false, districts: true, flood2011: false, subdistrict: false, flow: false, links: false, grid: true },
+  extra: {},
   selectedDistrict: null,
   history: [],
 };

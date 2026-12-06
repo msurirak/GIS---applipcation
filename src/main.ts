@@ -8,16 +8,19 @@ import { SimClient } from './sim/client.ts';
 import { Maps } from './map/maps.ts';
 import { $, svg, ICONS } from './ui/dom.ts';
 import { initPanels, renderPanel, renderTabs } from './ui/panels.ts';
+import { updateTerrainStats, updateTerrainRun } from './ui/terrain-panel.ts';
 import { initSimple, applySimpleStep, simpleScenario, goStep } from './ui/simple.ts';
 import { RainPainter } from './map/paint.ts';
 import { initTimeline, build as buildTimeline, update as updateTimeline, setFrame, setPlaying, followLive, resetFollow } from './ui/timeline.ts';
-import { initOverlays, renderLegend, renderLayers, renderModeHint, renderRealCard, showInspector, hideInspector, clearRealOverride, setSimpleNext, setCompareSetter, setPaintToggle } from './ui/overlays.ts';
+import { initOverlays, renderLegend, renderTerrainLegend, renderLayers, renderModeHint, renderRealCard, showInspector, hideInspector, clearRealOverride, setSimpleNext, setCompareSetter, setPaintToggle } from './ui/overlays.ts';
 import { summarize } from './analysis.ts';
 import { CLOG_PRESETS, DRAINAGE_PRESETS, RAIN_PRESETS } from './sim/presets.ts';
 import type { Ctx } from './ctx.ts';
 import { loadSavedList, onSavedChange } from './saved.ts';
 import type { RunFileData, RunFileHeader } from './sim/runfile.ts';
 import { districtName, fmt } from './ctx.ts';
+import { initPins, refreshPinsSoon, rerenderPins } from './ui/pins.ts';
+import { initDataPanel } from './ui/data-panel.ts';
 
 // ---------------------------------------------------------------- theme + language (before anything renders)
 function applyTheme() {
@@ -43,7 +46,7 @@ applyStaticText();
 /** Real-event comparison: swipe over the simulation map, two maps side by side, or off. */
 function applyCompare(maps?: Maps) {
   // while choosing districts and painting rain the real event would only get in the way
-  const m = state.simple && state.simpleCfg.step < 3 ? 'off' : state.compare;
+  const m = state.terrain ? 'side' : state.simple && state.simpleCfg.step < 3 ? 'off' : state.compare;
   for (const k of ['swipe', 'side', 'off']) document.body.classList.toggle(`compare-${k}`, m === k);
   for (const b of document.querySelectorAll<HTMLButtonElement>('#compareSeg button')) b.setAttribute('aria-pressed', String(b.dataset.cmp === state.compare));
   // the event card lives on whichever map shows the real event
@@ -107,6 +110,8 @@ async function boot() {
       renderPanel();
       return;
     }
+    // Terrain mode has no area tab: without chosen districts, run the whole city
+    if (state.terrain && state.area.mode === 'detail' && !state.area.districts.length) state.area.mode = 'city';
     if (state.area.mode === 'detail' && !state.area.districts.length) {
       state.tab = 'area';
       renderTabs(); renderPanel();
@@ -127,6 +132,8 @@ async function boot() {
   initPanels(ctx);
   initTimeline(ctx);
   initOverlays(ctx);
+  initPins(ctx);
+  initDataPanel(ctx);
   maps.renderZones(state.scenario.rain);
   maps.renderInfra();
   maps.setLayers();
@@ -198,7 +205,7 @@ async function boot() {
   on('mode', () => { renderModeHint(); renderSelection(); maps.setLayers(); applyCompare(maps); if (!state.simple && (state.tab === 'drain' || state.tab === 'rain' || state.tab === 'area')) renderPanel(); });
   on('layers', () => { maps.setLayers(); renderLayers(); maps.renderFlow(client.result, state.frame); if (state.tab === 'engine') renderPanel(); });
   on('overlay', () => { drawFlood(); renderLegend(); updateTimeline(); if (state.tab === 'engine' && !state.simple) renderPanel(); });
-  on('frame', () => { drawFlood(); updateTimeline(); renderRealCard(); refreshInspectorLater(); maps.renderFlow(client.result, state.frame); if (!state.playing && !client.status.running && state.tab === 'engine' && !state.simple) renderPanel(); });
+  on('frame', () => { drawFlood(); updateTimeline(); renderRealCard(); refreshInspectorLater(); refreshPinsSoon(); maps.renderFlow(client.result, state.frame); if (!state.playing && !client.status.running && state.tab === 'engine' && !state.simple) renderPanel(); });
 
   let rafPending = false;
   function drawFlood() {
@@ -210,6 +217,7 @@ async function boot() {
   function refreshInspectorLater() { clearTimeout(inspTimer); }
 
   client.on('status', () => { updateTimeline(); });
+  client.on('done', refreshPinsSoon);
   client.on('start', () => { state.frame = 0; clearRealOverride(); renderLegend(); drawFlood(); maps.zonesOutlineOnly = true; maps.renderZones(state.scenario.rain); maps.renderLevelBoxes(client.result); if (state.simple) applySimpleStep(); });
   let lastPanel = 0;
   client.on('frame', () => {
@@ -252,22 +260,26 @@ async function boot() {
 
   // ---------------------------------------------------------------- header controls
   // Simple / Pro / Engine switch
-  const modeNow = () => (state.simple ? 'simple' : state.engine ? 'engine' : 'pro');
+  const modeNow = () => (state.terrain ? 'terrain' : state.simple ? 'simple' : state.engine ? 'engine' : 'pro');
   const applyModeSeg = () => {
     for (const b of document.querySelectorAll<HTMLButtonElement>('#modeSeg button')) b.setAttribute('aria-pressed', String(b.dataset.mode === modeNow()));
     document.body.classList.toggle('engine', state.engine && !state.simple);
+    document.body.classList.toggle('terrain', state.terrain);
   };
   applyModeSeg();
-  function setMode(mode: 'simple' | 'pro' | 'engine') {
+  function setMode(mode: 'simple' | 'pro' | 'engine' | 'terrain') {
     if (mode === modeNow()) return;
     const wasSimple = state.simple;
     state.simple = mode === 'simple';
     state.engine = mode === 'engine';
+    state.terrain = mode === 'terrain';
     remember('bfs.mode', mode);
     // a Simple-mode run is set up differently; switching between Pro and Engine keeps the run going
     if (client.status.running && wasSimple !== state.simple) client.cancel();
     if (state.engine) { if (state.overlay === 'depth') state.overlay = 'ground'; state.tab = 'engine'; }
     else { if (state.overlay === 'ground') state.overlay = 'depth'; if (state.tab === 'engine') state.tab = 'results'; }
+    maps.setTerrainMode(state.terrain);
+    applyCompare(maps);
     applyModeSeg();
     hideInspector();
     maps.cancelDraw();
@@ -277,7 +289,10 @@ async function boot() {
     maps.renderLevelBoxes(client.result);
     if (innerWidth <= 900) { state.sidebar = true; document.body.classList.add('sidebar-open'); }
   }
-  for (const b of document.querySelectorAll<HTMLButtonElement>('#modeSeg button')) b.addEventListener('click', () => setMode(b.dataset.mode as 'simple' | 'pro' | 'engine'));
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#modeSeg button')) b.addEventListener('click', () => setMode(b.dataset.mode as 'simple' | 'pro' | 'engine' | 'terrain'));
+  maps.terrain.onDrawn = () => { if (state.terrain) { renderTerrainLegend(); updateTerrainStats(); } };
+  for (const ev of ['status', 'start', 'done'] as const) client.on(ev, () => { if (state.terrain) updateTerrainRun(); });
+  if (state.terrain) maps.setTerrainMode(true);
   maps.onSwipeMove = (p) => {
     // labels at the top follow the divider, keep clear of the zoom and Layers buttons, and stack
     // when there is no room side by side (phones)
@@ -312,6 +327,7 @@ async function boot() {
       renderTabs(); renderPanel(); buildTimeline(); renderLegend(); renderLayers(); renderModeHint(); renderRealCard();
       maps.styleDistricts();
       hideInspector();
+      rerenderPins();
     });
   }
   $('#themeBtn').addEventListener('click', () => {
@@ -341,6 +357,10 @@ async function boot() {
   $('#loading').classList.add('hide');
   // expose for debugging in the browser console
   (window as unknown as Record<string, unknown>).bfs = { state, client, maps, painter, goStep, ctx, showInspector, setMode };
+  // ?layers=twLevels,bmaPumps switches data layers on from the address (handy for sharing a view)
+  const want = new URLSearchParams(location.search).get('layers');
+  if (want) for (const k of want.split(',')) { if (k) { state.extra[k] = true; maps.extra.setVisible(k as never, true); } }
+  if (new URLSearchParams(location.search).get('view') === 'thailand') maps.zoomTo('thailand');
 }
 
 boot().catch((err) => {
