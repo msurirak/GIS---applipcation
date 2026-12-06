@@ -15,12 +15,12 @@ export const DATASETS = [
   { id: 'samutsakhon', host: 'samutsakhon', pkg: 'skn_rid7', province: 'สมุทรสาคร', title: 'ที่ตั้งสถานีสูบน้ำ (โครงการชลประทานสมุทรสาคร)' },
   { id: 'sisaket', host: 'sisaket', pkg: 'electric-pumping-station', province: 'ศรีสะเกษ', title: 'สถานีสูบน้ำด้วยไฟฟ้า (จ.ศรีสะเกษ)' },
   { id: 'mahasarakham', host: 'mahasarakham', pkg: 'msk44_07', province: 'มหาสารคาม', title: 'รายชื่อสถานีสูบน้ำด้วยพลังไฟฟ้า (จ.มหาสารคาม)', join: { host: 'mahasarakham', pkg: 'mhk44_08' } },
-  { id: 'khonkaen', host: 'khonkaen', pkg: 'dataset_21_552', province: 'ขอนแก่น', title: 'สถานีสูบน้ำ (จ.ขอนแก่น)' },
-  { id: 'chumphon', host: 'chumphon', pkg: 'dataset_40_364', province: 'ชุมพร', title: 'สถานีสูบน้ำ (จ.ชุมพร)' },
+  { id: 'khonkaen', host: 'khonkaen', pkg: 'dataset_21_552', uuid: 'c9e49ecc-5195-48e4-8c3c-fe4acd8ed6d5', province: 'ขอนแก่น', title: 'สถานีสูบน้ำ (จ.ขอนแก่น)' },
+  { id: 'chumphon', host: 'chumphon', pkg: 'dataset_40_364', uuid: 'd2a12d85-6cd9-4a31-bd47-7f3ac8578393', province: 'ชุมพร', title: 'สถานีสูบน้ำ (จ.ชุมพร)' },
   { id: 'saraburi', host: 'saraburi', pkg: 'pump-station', province: 'สระบุรี', title: 'สถานีสูบน้ำ (จ.สระบุรี)' },
-  { id: 'nakhonratchasima', host: 'nakhonratchasima', pkg: 'canal2', province: 'นครราชสีมา', title: 'พิกัดสถานที่ตั้งสถานีสูบน้ำด้วยไฟฟ้า (จ.นครราชสีมา)' },
+  { id: 'nakhonratchasima', host: 'nakhonratchasima', pkg: 'canal2', uuid: 'a2ffea31-198c-441f-a4b9-6be7bb998b04', province: 'นครราชสีมา', title: 'พิกัดสถานที่ตั้งสถานีสูบน้ำด้วยไฟฟ้า (จ.นครราชสีมา)' },
   { id: 'phetchaburi', host: 'phetchaburi', pkg: 'dataset_67_05', province: 'เพชรบุรี', title: 'สถานีสูบน้ำด้วยไฟฟ้า (จ.เพชรบุรี)' },
-  { id: 'nan', host: 'nan', pkg: 'dataset_60_131', province: 'น่าน', title: 'สถานีสูบน้ำด้วยไฟฟ้า (จ.น่าน, จำนวนต่อตำบล)' },
+  { id: 'nan', host: 'nan', pkg: 'dataset_60_131', uuid: 'ad571cb6-e049-4596-9e75-e600e25c2eaf', province: 'น่าน', title: 'สถานีสูบน้ำด้วยไฟฟ้า (จ.น่าน, จำนวนต่อตำบล)' },
   { id: 'nongbualamphu', host: 'nongbualamphu', pkg: 'dataset_02_18', province: 'หนองบัวลำภู', title: 'สถานีสูบน้ำด้วยไฟฟ้า (จ.หนองบัวลำภู)' },
   { id: 'phrae', host: 'phrae', pkg: 'phrae_043', province: 'แพร่', title: 'อ่างเก็บน้ำ ฝาย สถานีสูบน้ำด้วยไฟฟ้า (จ.แพร่)' },
   { id: 'nonthaburi', host: 'nonthaburi', pkg: 'flowrate', province: 'นนทบุรี', title: 'จุดติดตั้งสถานีสูบน้ำ (จ.นนทบุรี)' },
@@ -28,7 +28,7 @@ export const DATASETS = [
   { id: 'roiet', host: 'roiet', pkg: 'data_c6', province: 'ร้อยเอ็ด', title: 'สถานีสูบน้ำด้วยไฟฟ้า (จ.ร้อยเอ็ด)' },
   { id: 'amnatcharoen', host: 'amnatcharoen', pkg: 'my-dopa', province: 'อำนาจเจริญ', title: 'สถานีสูบน้ำด้วยไฟฟ้า (จ.อำนาจเจริญ, จำนวนต่ออำเภอ)' },
   { id: 'sukhothai', host: 'sukhothai', pkg: 'skt66_02_4003', province: 'สุโขทัย', title: 'สถานีสูบน้ำด้วยไฟฟ้า (จ.สุโขทัย, จำนวนต่ออำเภอ)' },
-  { id: 'phetchabun', host: 'phetchabun', pkg: 'dataset_69_052', province: 'เพชรบูรณ์', title: 'สถานีสูบน้ำด้วยไฟฟ้า (จ.เพชรบูรณ์)' },
+  { id: 'phetchabun', host: 'phetchabun', pkg: 'dataset_69_052', uuid: '7c8a93e1-144c-40d6-8ccf-e131533d78be', province: 'เพชรบูรณ์', title: 'สถานีสูบน้ำด้วยไฟฟ้า (จ.เพชรบูรณ์)' },
 ];
 const BMA_DRAIN = 'https://cpudgiapp.bangkok.go.th/arcgis/rest/services/Thematic/Drainage/MapServer';
 const BMA_GI = encodeURI('https://cpudgiportal.bangkok.go.th/arcgis/rest/services/GI_Platform/แผนที่ภูมิศาสตร์ตามด้าน/MapServer');
@@ -161,13 +161,17 @@ export async function loadPlaces() {
 }
 
 // ---------------------------------------------------------------- reading the provincial datasets
-async function resourcesOf(host, pkg) {
-  const j = await fetchJSON(`https://${host}.gdcatalog.go.th/api/3/action/package_show?id=${encodeURIComponent(pkg)}`, 20000);
-  return j.result.resources;
+/** Files of a dataset in a province's catalogue (by its id there, or the name data.go.th shows). */
+async function resourcesOf(host, pkg, uuid) {
+  let last;
+  for (const id of [uuid, pkg].filter(Boolean)) {
+    try { return (await fetchJSON(`https://${host}.gdcatalog.go.th/api/3/action/package_show?id=${encodeURIComponent(id)}`, 20000)).result.resources; } catch (e) { last = e; }
+  }
+  throw last;
 }
-async function csvsOf(host, pkg) {
+async function csvsOf(host, pkg, uuid) {
   const out = [];
-  for (const r of await resourcesOf(host, pkg)) {
+  for (const r of await resourcesOf(host, pkg, uuid)) {
     if (!/csv/i.test(r.format || '') && !/\.csv(\?|$)/i.test(r.url)) continue;
     try { out.push({ url: r.url, rows: parseCSV(decodeText(await fetchBuf(r.url, 30000))) }); } catch { /* one bad file does not stop the rest */ }
   }
@@ -268,7 +272,7 @@ const withPrefix = (name, prefix = 'สถานีสูบน้ำ') => { con
 
 async function readDataset(ds) {
   if (ds.id === 'phetchabun') return readShapefileDataset(ds);
-  const files = await csvsOf(ds.host, ds.pkg);
+  const files = await csvsOf(ds.host, ds.pkg, ds.uuid);
   if (!files.length) throw new Error('no CSV file');
   const joined = ds.join ? (await csvsOf(ds.join.host, ds.join.pkg))[0]?.rows : null;
   // the longest file is the main table
@@ -277,7 +281,7 @@ async function readDataset(ds) {
 }
 
 async function readShapefileDataset(ds) {
-  for (const r of await resourcesOf(ds.host, ds.pkg)) {
+  for (const r of await resourcesOf(ds.host, ds.pkg, ds.uuid)) {
     let z;
     try { z = unzip(await fetchBuf(r.url, 30000)); } catch { continue; }
     const name = Object.keys(z).find((n) => /\.shp$/i.test(n));
@@ -343,7 +347,7 @@ async function readOsm() {
   let last;
   for (const server of OVERPASS) {
     try {
-      const j = await fetchJSON(server, 90000, { method: 'POST', body: `data=${encodeURIComponent(q)}`, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+      const j = await fetchJSON(server, 40000, { method: 'POST', body: `data=${encodeURIComponent(q)}`, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
       if (!j.elements) throw new Error('busy');
       return j.elements.filter((e) => {
         const t = e.tags || {};
@@ -370,7 +374,7 @@ export function buildThailandPumps() {
 }
 
 async function build() {
-  const places = await loadPlaces();
+  const placesP = loadPlaces();
   const sources = [];
   const items = [];
   const jobs = [
@@ -379,6 +383,7 @@ async function build() {
     { meta: { id: 'osm', title: 'OpenStreetMap (man_made=pumping_station and named pumping stations)', org: 'OpenStreetMap contributors (ODbL)', page: 'https://www.openstreetmap.org/', kind: 'volunteer' }, run: () => readOsm() },
   ];
   const results = await Promise.allSettled(jobs.map((j) => j.run()));
+  const places = await placesP;
   results.forEach((r, i) => {
     const meta = { ...jobs[i].meta, records: 0, ok: r.status === 'fulfilled' };
     if (r.status === 'fulfilled') { meta.records = r.value.length; items.push(...r.value); } else meta.error = String(r.reason?.message || r.reason);
