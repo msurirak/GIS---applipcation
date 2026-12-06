@@ -10,7 +10,8 @@
     "data": "node scripts/build-data.mjs",
     "test:engine": "node scripts/test-engine.mjs",
     "typecheck": "tsc --noEmit",
-    "presets": "node scripts/make-presets.mjs"
+    "presets": "node scripts/make-presets.mjs",
+    "pumps": "node scripts/build-thailand-pumps.mjs"
   },
   "dependencies": {
     "@arcgis/core": "5.2.9"

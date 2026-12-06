@@ -12,6 +12,13 @@ import { EVENT_DAYS, eventDayAt } from '../data/sept2026.ts';
 import type { MapHit } from '../map/maps.ts';
 import { timeLabel } from './timeline.ts';
 import { renderPanel } from './panels.ts';
+import { EXTRA_GROUPS, type CardRow, type InfoCard } from '../map/extra-layers.ts';
+import { addPin, moreEl, rowsEl } from './pins.ts';
+import { floodRecurrence, hasGistda } from '../data/live.ts';
+import { BAND_COLORS, BREAKS, rampCss, rgb, seaCss } from '../map/terrain.ts';
+
+const Lx = (en: string, th: string) => pick({ en, th });
+const PIN_ICON = '<path d="M9 3h6l-1 6 3 3H7l3-3zM12 12v9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>';
 
 let ctx: Ctx;
 let layersOpen = false;
@@ -30,6 +37,7 @@ export function initOverlays(c: Ctx) {
   renderLegend();
   renderModeHint();
   renderRealCard();
+  ctx.maps.extra.onStatus = () => { if (layersOpen) renderLayers(); };
 }
 
 export function renderLegend() {
@@ -39,6 +47,7 @@ export function renderLegend() {
   const th = state.theme;
   const effective = r && !r.done && o !== 'depth' && o !== 'district' && o !== 'ground' ? 'depth' : o;
   const ticks = (vals: string[], unit?: string) => h('div', { class: 'ticks' }, ...vals.map((v) => h('span', null, v)), unit ? h('span', null, unit) : null);
+  renderTerrainLegend();
   let body: Node[];
   if (effective === 'depth' || effective === 'max') {
     body = [h('h4', null, t(effective === 'max' ? 'ov.max' : 'legend.depth')), h('div', { class: 'bar', style: `background:${gradientCss(DEPTH_STOPS[th])}` }), ticks(DEPTH_TICKS, t('unit.cm'))];
@@ -63,6 +72,40 @@ export function renderLegend() {
   el.replaceChildren(...body);
 }
 
+/** The height legend on the left map (Terrain mode only). */
+export function renderTerrainLegend() {
+  const el = document.getElementById('terrainLegend');
+  if (!el) return;
+  el.hidden = !state.terrain;
+  if (!state.terrain) return;
+  const tr = ctx.maps.terrain, s = tr.shown, w = tr.settings.water;
+  const sw = (css: string) => h('span', { class: 'sw', style: `background:${css}` });
+  const k = (v: number) => (v >= 1000 ? fmt(v) : String(v));
+  let body: Node[];
+  if (tr.settings.colours === 'bands') {
+    const labels = BAND_COLORS.map((_, i) => (i === 0 ? Lx('below 0', 'ต่ำกว่า 0') : i === BAND_COLORS.length - 1 ? Lx(`over ${k(BREAKS[i - 1])}`, `เกิน ${k(BREAKS[i - 1])}`) : `${k(BREAKS[i - 1])}–${k(BREAKS[i])}`));
+    // only the bands on screen, highest at the top like a mountain
+    const lo = s && Number.isFinite(s.min) ? s.min : -Infinity, hi = s && Number.isFinite(s.max) ? s.max : Infinity;
+    const rows = BAND_COLORS.map((c, i) => ({ c, i, from: i === 0 ? -Infinity : BREAKS[i - 1], to: i < BREAKS.length ? BREAKS[i] : Infinity }))
+      .filter((b) => b.to > lo && b.from <= hi);
+    body = [h('div', { class: 'bands' }, ...rows.map((b) => h('div', { class: 'row' }, sw(rgb(b.c)), labels[b.i])).reverse())];
+  } else {
+    const lo = s?.lo ?? 0, hi = s?.hi ?? 20, span = hi - lo;
+    const tick = (f: number) => fmt(lo + span * f, span < 10 ? 1 : 0);
+    body = [h('div', { class: 'bar', style: `background:${rampCss()}` }),
+      h('div', { class: 'ticks' }, ...[0, 0.25, 0.5, 0.75, 1].map((f) => h('span', null, tick(f))))];
+  }
+  el.replaceChildren(
+    h('h4', null, Lx('Height above sea level (m)', 'ความสูงจากระดับทะเล (ม.)')),
+    ...body,
+    h('div', { class: 'row' }, sw(seaCss), Lx('Sea', 'ทะเล')),
+    w !== null ? h('div', { class: 'row' }, sw('rgb(37,99,235)'), Lx(`Land at or below ${fmt(w, 1)} m`, `พื้นที่สูงไม่เกิน ${fmt(w, 1)} ม.`)) : '',
+    h('div', { class: 'lod' }, s && Number.isFinite(s.min)
+      ? Lx(`On screen ${fmt(s.min)}–${fmt(s.max)} m · Esri World Elevation`, `บนจอ ${fmt(s.min)}–${fmt(s.max)} ม. · Esri World Elevation`)
+      : Lx('Esri World Elevation', 'Esri World Elevation')),
+  );
+}
+
 export function renderLayers() {
   const box = document.getElementById('layersBox')!;
   const btn = h('button', { type: 'button', 'aria-expanded': String(layersOpen), onclick: () => { layersOpen = !layersOpen; renderLayers(); } }, svg(ICONS.layers, 16), t('layers.title'));
@@ -76,13 +119,28 @@ export function renderLayers() {
     input.addEventListener('change', () => { compareSetter?.(m); renderLayers(); });
     return h('label', { class: 'cmp-only' }, input, t(`cmp.${m}` as Key));
   });
-  const pop = layersOpen ? h('div', { class: 'card layers-pop' }, h('div', { class: 'grp cmp-only' }, t('header.compare')), ...cmp,
-    h('div', { class: 'grp cmp-only' }, t('layers.title')),
+  const ex = ctx.maps.extra;
+  const extra = EXTRA_GROUPS.flatMap((g) => [h('div', { class: 'grp' }, pick(g)), ...g.items.map((it) => {
+    const on = !!state.extra[it.key];
+    const input = h('input', { type: 'checkbox', checked: on });
+    input.addEventListener('change', () => { state.extra[it.key] = input.checked; ex.setVisible(it.key, input.checked); renderLayers(); });
+    const st = ex.status.get(it.key);
+    const stEl = on && st ? h('small', { class: `st ${st.state}` }, st.state === 'loading' ? Lx('loading…', 'กำลังโหลด…') : st.text || '') : null;
+    return h('label', { class: 'x' }, input, h('span', null, pick(it), stEl));
+  })]);
+  const pop = layersOpen ? h('div', { class: 'card layers-pop' },
+    h('div', { class: 'zoomto' }, h('span', null, Lx('Go to', 'ไปที่')),
+      h('button', { type: 'button', class: 'chip', onclick: () => ctx.maps.zoomTo('bangkok') }, Lx('Bangkok', 'กรุงเทพฯ')),
+      h('button', { type: 'button', class: 'chip', onclick: () => ctx.maps.zoomTo('thailand') }, Lx('Thailand', 'ทั้งประเทศ'))),
+    h('div', { class: 'grp cmp-only' }, t('header.compare')), ...cmp,
+    h('div', { class: 'grp' }, Lx('Simulation map', 'แผนที่จำลอง')),
     ...items.map(([k, key]) => {
       const input = h('input', { type: 'checkbox', checked: state.layers[k] });
       input.addEventListener('change', () => { state.layers[k] = input.checked; emit('layers'); });
       return h('label', null, input, t(key));
-    })) : null;
+    }),
+    ...extra,
+    h('p', { class: 'note', style: 'margin:8px 8px 2px' }, Lx('Click anything on the map for details; pin cards to compare them with the simulation (Shift+click pins straight away).', 'คลิกสิ่งใดบนแผนที่เพื่อดูรายละเอียด ปักหมุดการ์ดเพื่อเทียบกับผลจำลอง (Shift+คลิก ปักหมุดทันที)'))) : null;
   box.replaceChildren(btn, pop || '');
 }
 
@@ -115,15 +173,104 @@ export function renderModeHint() {
 let inspectSeq = 0;
 export function hideInspector() { inspectSeq++; document.getElementById('inspector')!.hidden = true; ctx?.maps.showPumpRoute(null); }
 
-export function showInspector(hit: MapHit) {
+function place(el: HTMLElement, hit: MapHit) {
+  // the card opens on the map that was clicked
+  const wrap = document.getElementById(hit.side === 'left' ? 'realWrap' : 'simWrap')!;
+  if (el.parentElement !== wrap) wrap.appendChild(el);
+  el.hidden = false;
+  const W = wrap.clientWidth, H = wrap.clientHeight;
+  const w = 300, hgt = el.offsetHeight || 200;
+  let x = hit.screen.x + 14, y = hit.screen.y - 20;
+  if (x + w > W - 8) x = hit.screen.x - w - 14;
+  if (x < 8) x = 8;
+  if (y + hgt > H - 8) y = H - hgt - 8;
+  if (y < 52) y = 52;
+  el.style.left = `${x}px`;
+  el.style.top = `${y}px`;
+}
+
+const pinButton = (card: InfoCard) => h('button', { class: 'btn small', type: 'button', title: Lx('Keep this card open and compare it with the simulation', 'เก็บการ์ดนี้ไว้และเทียบกับผลจำลอง'), onclick: () => { addPin(card); hideInspector(); } }, svg(PIN_ICON, 14), Lx('Pin', 'ปักหมุด'));
+
+/** A card from one of the data layers. */
+function showCard(card: InfoCard, hit: MapHit) {
   const el = document.getElementById('inspector')!;
-  const wrap = document.getElementById('simWrap')!;
+  ctx.maps.showPumpRoute(null);
+  el.replaceChildren(
+    h('button', { class: 'close', type: 'button', 'aria-label': 'Close', onclick: hideInspector }, svg(ICONS.close, 14)),
+    h('h4', null, card.title),
+    rowsEl(card.rows),
+    ...(card.more?.length ? [moreEl(card.more)!] : []),
+    ...(card.note ? [h('p', { class: 'note', style: 'margin:8px 0 0' }, card.note)] : []),
+    h('div', { class: 'actions' }, pinButton(card), ...(card.action ? [h('button', { class: 'btn small primary', type: 'button', onclick: () => { card.action!.run(); hideInspector(); } }, card.action.label)] : [])),
+    h('div', { class: 'src' }, card.source, card.link ? [' · ', h('a', { href: card.link.href, target: '_blank', rel: 'noopener' }, card.link.text)] : null),
+  );
+  place(el, hit);
+  if (hit.pin) { addPin(card); hideInspector(); }
+}
+
+/** Terrain mode: the height of the ground where the map was clicked. */
+function showTerrainCard(hit: MapHit) {
+  const el = document.getElementById('inspector')!;
+  ctx.maps.showPumpRoute(null);
+  const ask = ++inspectSeq;
+  const tr = ctx.maps.terrain;
+  const d = hit.district;
+  const title = d ? `${Lx('Ground height', 'ความสูงพื้นดิน')} · ${districtName(ctx.meta, d)}` : Lx('Ground height', 'ความสูงพื้นดิน');
+  const card: InfoCard = {
+    title, kind: 'terrain', rows: [], lon: hit.lon, lat: hit.lat,
+    source: Lx('Esri World Elevation (Terrain 3D), several sources', 'Esri World Elevation (Terrain 3D) จากหลายแหล่ง'),
+    note: Lx('On flat land these heights can be a few metres off.', 'ในที่ราบความสูงนี้อาจคลาดเคลื่อนได้หลายเมตร'),
+  };
+  const box = h('div', null, h('p', { class: 'note' }, Lx('Reading the height…', 'กำลังอ่านความสูง…')));
+  const evBox = h('div', null);
+  el.replaceChildren(
+    h('button', { class: 'close', type: 'button', 'aria-label': 'Close', onclick: hideInspector }, svg(ICONS.close, 14)),
+    h('h4', null, title), box, evBox,
+    h('p', { class: 'note', style: 'margin:8px 0 0' }, card.note!),
+    h('div', { class: 'actions' }, pinButton(card)),
+    h('div', { class: 'src' }, card.source),
+  );
+  place(el, hit);
+  const m = (v: number) => `${fmt(v, Math.abs(v) < 10 ? 1 : 0)} ${Lx('m', 'ม.')}`;
+  const height = Promise.all([tr.heightAt(hit.lon, hit.lat), tr.rangeAround(hit.lon, hit.lat, 2)]).then(([z, rg]) => {
+    const rows: CardRow[] = [];
+    if (z === null) rows.push({ k: Lx('Height above sea level', 'ความสูงจากระดับทะเล'), v: Lx('could not load', 'โหลดไม่ได้') });
+    else {
+      rows.push({ k: Lx('Height above sea level', 'ความสูงจากระดับทะเล'), v: z < -2 ? `${m(z)} (${Lx('below sea level', 'ต่ำกว่าระดับทะเล')})` : m(z), tag: 'observed' });
+      if (rg) {
+        rows.push({ k: Lx('Lowest–highest within 2 km', 'ต่ำสุด–สูงสุดในรัศมี 2 กม.'), v: `${fmt(rg.min, Math.abs(rg.min) < 10 ? 1 : 0)}–${m(rg.max)}`, tag: 'observed' });
+        rows.push({ k: Lx('Above the lowest ground within 2 km', 'สูงกว่าจุดต่ำสุดในรัศมี 2 กม.'), v: m(Math.max(0, z - rg.min)), tag: 'derived' });
+      }
+      const w = tr.settings.water;
+      if (w !== null) rows.push({ k: Lx(`Against the ${fmt(w, 1)} m level you set`, `เทียบกับระดับ ${fmt(w, 1)} ม. ที่ตั้งไว้`), v: z <= w ? Lx(`${m(w - z)} below it`, `ต่ำกว่า ${m(w - z)}`) : Lx(`${m(z - w)} above it`, `สูงกว่า ${m(z - w)}`), tag: 'model' });
+    }
+    rows.push({ k: Lx('Location', 'พิกัด'), v: `${hit.lat.toFixed(4)}°N, ${hit.lon.toFixed(4)}°E` });
+    card.rows.unshift(...rows);
+    if (ask === inspectSeq && !el.hidden) { box.replaceChildren(rowsEl(rows)); place(el, hit); }
+  });
+  const near = ctx.maps.extra.nearbyRows(hit.lon, hit.lat).catch(() => [] as CardRow[]).then((ev) => {
+    card.rows.push(...ev);
+    if (ask !== inspectSeq || el.hidden || !ev.length) return;
+    evBox.replaceChildren(h('div', { class: 'lbl', style: 'margin:8px 0 3px' }, Lx('Measured nearby', 'ข้อมูลที่วัดได้ใกล้เคียง')), rowsEl(ev));
+    place(el, hit);
+  });
+  if (hit.pin) Promise.all([height, near]).then(() => { addPin(card); hideInspector(); }, () => {});
+}
+
+export function showInspector(hit: MapHit) {
+  if (hit.card) { inspectSeq++; showCard(hit.card, hit); return; }
+  if (hit.side === 'left') { showTerrainCard(hit); return; }
+  const el = document.getElementById('inspector')!;
   const r = ctx.client.result;
   const s = state.scenario;
   let title = '';
   const rows: [string, string][] = [];
   let actions: Node | null = null;
   let extraNote = '';
+  const ask = ++inspectSeq;
+  // what a pinned copy of this card shows (the simulation part is added by the pin itself)
+  const pinCard: InfoCard = { title: '', kind: 'place', rows: [], lon: hit.lon, lat: hit.lat, source: hit.pumpId || hit.tunnelId ? Lx('Simulation model', 'แบบจำลอง') : Lx('BMA GIS · ThaiWater', 'GIS กทม. · ThaiWater') };
+  let evidence: Promise<CardRow[]> | null = null;
 
   if (hit.pumpId) {
     const p = ctx.meta.pumps.find((x) => x.id === hit.pumpId)!;
@@ -182,9 +329,19 @@ export function showInspector(hit: MapHit) {
   } else {
     const d = hit.district;
     title = d ? districtName(ctx.meta, d) : t('insp.outside');
+    if (!d) {
+      rows.push([Lx('Location', 'พิกัด'), `${hit.lat.toFixed(4)}°N, ${hit.lon.toFixed(4)}°E`]);
+      extraNote = Lx('The flood simulation covers Bangkok; elsewhere the map shows measured data only.', 'การจำลองน้ำท่วมครอบคลุมกรุงเทพฯ พื้นที่อื่นแสดงเฉพาะข้อมูลที่วัดได้');
+    }
+    // past flooding and drainage (BMA), nearby live readings (ThaiWater) and GISTDA flood recurrence
+    const ev = (d ? ctx.maps.extra.districtRows(d) : Promise.resolve([] as CardRow[])).catch(() => [] as CardRow[]);
+    const near = ctx.maps.extra.nearbyRows(hit.lon, hit.lat).catch(() => [] as CardRow[]);
+    const gis = (hasGistda() ? floodRecurrence(hit.lon, hit.lat) : Promise.resolve(null)).then((rr) => (rr || []).map(([k, v]) => ({ k: `GISTDA · ${k}`, v, tag: 'observed' as const })), () => [] as CardRow[]);
+    // in Terrain mode, the height of the ground from the left map too
+    const ground = (state.terrain ? ctx.maps.terrain.heightAt(hit.lon, hit.lat) : Promise.resolve(null)).then((z) => (z === null ? [] : [{ k: Lx('Ground height (left map)', 'ความสูงพื้นดิน (แผนที่ซ้าย)'), v: `${fmt(z, Math.abs(z) < 10 ? 1 : 0)} m`, tag: 'observed' as const }]), () => [] as CardRow[]);
+    evidence = Promise.all([ground, ev, near, gis]).then(([z, a, b, c]) => [...z, ...a, ...b, ...c]);
     if (r && r.frames.length) {
       const f = r.frames[Math.min(state.frame, r.frames.length - 1)];
-      const ask = ++inspectSeq;
       // the per-pixel numbers live in the render worker; fill them in when they arrive
       ctx.client.query(state.frame, hit.lon, hit.lat).then((p) => {
         if (ask !== inspectSeq || el.hidden || !p || !p.inside) return;
@@ -228,23 +385,29 @@ export function showInspector(hit: MapHit) {
       }
     }
   }
+  pinCard.title = title;
+  // a district card's simulated numbers are worked out again by the pin itself, as the timeline moves
+  if (!evidence || !hit.district) pinCard.rows = rows.filter(([k, v]) => k || v).map(([k, v]) => ({ k, v }));
+  const evBox = h('div', null);
   el.replaceChildren(
     h('button', { class: 'close', type: 'button', 'aria-label': 'Close', onclick: hideInspector }, svg(ICONS.close, 14)),
     h('h4', null, title),
     h('dl', { class: 'kv' }, ...rows.flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)])),
+    evBox,
     ...(actions ? [actions] : []),
     ...(extraNote ? [h('p', { class: 'note', style: 'margin:8px 0 0' }, extraNote)] : []),
+    h('div', { class: 'actions' }, pinButton(pinCard)),
   );
-  el.hidden = false;
-  const W = wrap.clientWidth, H = wrap.clientHeight;
-  const w = 300, hgt = el.offsetHeight || 200;
-  let x = hit.screen.x + 14, y = hit.screen.y - 20;
-  if (x + w > W - 8) x = hit.screen.x - w - 14;
-  if (x < 8) x = 8;
-  if (y + hgt > H - 8) y = H - hgt - 8;
-  if (y < 52) y = 52;
-  el.style.left = `${x}px`;
-  el.style.top = `${y}px`;
+  place(el, hit);
+  if (evidence) {
+    evidence.then((ev) => {
+      pinCard.rows.push(...ev);
+      if (hit.pin) { addPin(pinCard); hideInspector(); return; }
+      if (ask !== inspectSeq || el.hidden || !ev.length) return;
+      evBox.replaceChildren(h('div', { class: 'lbl', style: 'margin:8px 0 3px' }, hit.district ? Lx('Past flooding and drainage', 'น้ำท่วมที่ผ่านมาและระบบระบายน้ำ') : Lx('Measured nearby', 'ข้อมูลที่วัดได้ใกล้เคียง')), rowsEl(ev));
+      place(el, hit);
+    });
+  } else if (hit.pin) { addPin(pinCard); hideInspector(); }
 }
 
 // ---------------------------------------------------------------- real event card

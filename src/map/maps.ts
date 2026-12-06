@@ -11,6 +11,7 @@ import MediaLayer from '@arcgis/core/layers/MediaLayer.js';
 import Polygon from '@arcgis/core/geometry/Polygon.js';
 import Polyline from '@arcgis/core/geometry/Polyline.js';
 import Point from '@arcgis/core/geometry/Point.js';
+import Extent from '@arcgis/core/geometry/Extent.js';
 import Graphic from '@arcgis/core/Graphic.js';
 import SketchViewModel from '@arcgis/core/widgets/Sketch/SketchViewModel.js';
 import Swipe from '@arcgis/core/widgets/Swipe.js';
@@ -27,6 +28,8 @@ import { canalLinks, type GridMeta, type PumpMeta } from '../sim/scenario.ts';
 import type { FrameInfo } from '../sim/run.ts';
 import { TUNNELS, type RainZoneDef } from '../sim/presets.ts';
 import { eventDayAt, EVENT_ROADS } from '../data/sept2026.ts';
+import { ExtraLayers, type InfoCard } from './extra-layers.ts';
+import { TerrainLayer } from './terrain.ts';
 
 const BASE = import.meta.env.BASE_URL;
 const WGS84 = { wkid: 4326 };
@@ -36,12 +39,14 @@ if (hasKey) esriConfig.apiKey = API_KEY!;
 
 interface GeoFeature { type: 'Feature'; properties: Record<string, any> | null; geometry: { type: string; coordinates: any } }
 interface GeoCollection { type: 'FeatureCollection'; features: GeoFeature[] }
-interface ClickEvent { mapPoint?: Point | null; x: number; y: number }
+interface ClickEvent { mapPoint?: Point | null; x: number; y: number; native?: { shiftKey?: boolean } | null }
 
 /** Where a pumping station takes water from and puts it (worked out from the canal map). */
 export interface PumpRoute { station: [number, number]; to: [number, number] | null; toText: string; fromText: string }
 
 export interface MapHit {
+  /** 'left' when the click was on the left map (Terrain mode) */
+  side?: 'left';
   lon: number;
   lat: number;
   district: number | null;
@@ -49,6 +54,10 @@ export interface MapHit {
   gate?: Record<string, unknown>;
   risk?: Record<string, unknown>;
   tunnelId?: string;
+  /** a feature from one of the extra data layers, already turned into a card */
+  card?: InfoCard;
+  /** shift-click: pin the card straight away */
+  pin?: boolean;
   screen: { x: number; y: number };
 }
 
@@ -69,6 +78,10 @@ const themeHalo = () => (state.theme === 'dark' ? [15, 23, 42, 0.85] : [255, 255
 export class Maps {
   sim!: MapView;
   real!: MapView;
+  /** official BMA and Thailand-wide data layers */
+  extra!: ExtraLayers;
+  /** Terrain mode: height of the ground across Thailand */
+  terrain!: TerrainLayer;
   meta: GridMeta;
   districtPolys = new Map<number, Polygon>();
   private cityOutline: Polygon | null = null;
@@ -99,7 +112,7 @@ export class Maps {
     }
 
     const center: [number, number] = [100.6, 13.76];
-    const common = () => ({ center, zoom: 11, constraints: { minZoom: 9, maxZoom: 18, rotationEnabled: false }, ui: { components: ['zoom'] as 'zoom'[] } });
+    const common = () => ({ center, zoom: 11, constraints: { minZoom: 5, maxZoom: 19, rotationEnabled: false }, ui: { components: ['zoom'] as 'zoom'[] } });
 
     // ---- simulation map
     const L = this.layers;
@@ -138,6 +151,12 @@ export class Maps {
       layers: [L.flood2011, this.swipeSeverity, this.flood, L.districtsFill, L.canals, L.districts, L.levelBox, this.swipeRoads, L.zones, L.selection, L.subdistrict, L.risk, L.links, L.route, L.infra, L.sketch],
     });
     this.sim = new MapView({ container: simEl, map: simMap, ...common() });
+    this.extra = new ExtraLayers(this.sim, this.meta, {
+      districtPolys: this.districtPolys,
+      districtAt: (lon, lat) => this.districtAt(lon, lat),
+      // area layers sit just above the district summary, everything else under the risk points and pumps
+      insertIndex: (kind) => Math.max(0, kind === 'area' ? simMap.layers.indexOf(L.districtsFill) + 1 : simMap.layers.indexOf(L.risk)),
+    });
 
     // ---- real event map
     const R = this.realLayers;
@@ -147,12 +166,15 @@ export class Maps {
     R.roads = new GraphicsLayer({ title: 'roads' });
     const realMap = new ArcMap({ basemap: basemap(state.theme), layers: [R.severity, R.canals, R.districts, R.roads] });
     this.real = new MapView({ container: realEl, map: realMap, ...common() });
+    // Terrain mode shows the height of the ground on the left map
+    this.terrain = new TerrainLayer(this.real);
 
     this.styleDistricts();
     this.syncViews();
     this.loadCanals().catch(() => { /* flow layers stay off */ });
     this.setupSketch();
     this.sim.on('click', (e) => this.handleClick(e));
+    this.real.on('click', (e) => this.handleRealClick(e));
     this.sim.on('pointer-move', (e) => this.handleHover(e));
     // the real-event map may be hidden (zero size) and only becomes ready once shown
     await this.sim.when();
@@ -208,9 +230,9 @@ export class Maps {
     L.canals.visible = s.canals && !s.flow;
     if (this.flowLines) { this.flowLines.visible = s.flow; this.flowArrows!.visible = s.flow; this.riverLine!.visible = s.flow; }
     L.links.visible = s.links;
-    L.levelBox.visible = state.engine;
+    L.levelBox.visible = state.engine && !state.terrain;
     L.infra.visible = s.infra;
-    L.zones.visible = s.zones && !state.simple;
+    L.zones.visible = s.zones && !state.simple && !state.terrain;
     L.risk.visible = s.risk;
     L.flood2011.visible = s.flood2011;
     L.subdistrict.visible = s.subdistrict;
@@ -274,7 +296,7 @@ export class Maps {
     this.canalData = { river, named };
     for (const [id, poly] of this.districtPolys) {
       const c = poly.centroid;
-      this.centroids.set(id, c ? [c.longitude ?? c.x, c.latitude ?? c.y] : [poly.extent!.center.longitude, poly.extent!.center.latitude]);
+      this.centroids.set(id, c ? [c.longitude ?? c.x ?? 0, c.latitude ?? c.y ?? 0] : [poly.extent!.center.longitude ?? 0, poly.extent!.center.latitude ?? 0]);
     }
     const outlets = this.meta.pumps.map((p) => [p.lon, p.lat]);
     const flow: GeoFeature[] = [];
@@ -603,17 +625,20 @@ export class Maps {
     if (this.sketchResolve) return;
     const mp = e.mapPoint;
     if (!mp) return;
-    const hit: MapHit = { lon: mp.longitude ?? 0, lat: mp.latitude ?? 0, district: null, screen: { x: e.x, y: e.y } };
+    const hit: MapHit = { lon: mp.longitude ?? 0, lat: mp.latitude ?? 0, district: null, screen: { x: e.x, y: e.y }, pin: !!e.native?.shiftKey };
     try {
-      const res = await this.sim.hitTest(e, { include: [this.layers.infra, this.layers.risk, this.layers.districts] as never });
+      const res = await this.sim.hitTest(e, { include: [this.layers.infra, this.layers.risk, ...this.extra.hittable(), this.layers.districts] as never });
       for (const r of res.results) {
         if (r.type !== 'graphic') continue;
         const a = r.graphic.attributes || {};
-        if (a.pumpId && !hit.pumpId) hit.pumpId = a.pumpId;
-        else if (a.tunnelId && !hit.tunnelId) hit.tunnelId = a.tunnelId;
-        else if (a.gate && !hit.gate) hit.gate = a;
-        else if (r.graphic.layer === this.layers.risk && !hit.risk) hit.risk = a;
-        else if (r.graphic.layer === this.layers.districts && a.id && !hit.district) hit.district = a.id;
+        if (r.graphic.layer === this.layers.districts) { if (a.id && !hit.district) hit.district = a.id; continue; }
+        // the top-most thing under the click wins
+        if (hit.pumpId || hit.tunnelId || hit.gate || hit.risk || hit.card) continue;
+        if (a.pumpId) hit.pumpId = a.pumpId;
+        else if (a.tunnelId) hit.tunnelId = a.tunnelId;
+        else if (a.gate) hit.gate = a;
+        else if (r.graphic.layer === this.layers.risk) hit.risk = a;
+        else { const c = await this.extra.cardFor(r.graphic, hit.lon, hit.lat).catch(() => null); if (c) hit.card = c; }
       }
     } catch { /* hit test can fail while layers load */ }
     if (!hit.district) hit.district = this.districtAt(hit.lon, hit.lat);
@@ -625,7 +650,7 @@ export class Maps {
     if (this.hoverBusy) return;
     this.hoverBusy = true;
     try {
-      const res = await this.sim.hitTest(e, { include: [this.layers.infra, this.layers.risk] as never });
+      const res = await this.sim.hitTest(e, { include: [this.layers.infra, this.layers.risk, ...this.extra.hittable()] as never });
       (this.sim.container as HTMLElement).style.cursor = res.results.length ? 'pointer' : '';
     } catch { /* ignore */ } finally { this.hoverBusy = false; }
   }
@@ -633,6 +658,31 @@ export class Maps {
   districtAt(lon: number, lat: number): number | null {
     for (const [id, poly] of this.districtPolys) if (poly.contains(new Point({ longitude: lon, latitude: lat }))) return id;
     return null;
+  }
+
+  /** Terrain mode: the left map shows the height of the ground instead of the real event. */
+  setTerrainMode(on: boolean) {
+    this.terrain.setOn(on);
+    (this.realLayers.severity as GraphicsLayer).visible = !on;
+    (this.realLayers.roads as GraphicsLayer).visible = !on;
+    this.setLayers();
+  }
+
+  /** Move both maps (the left one follows the right one). */
+  goBoth(target: Parameters<MapView['goTo']>[0]) {
+    this.sim.goTo(target).then(() => this.syncFromSim()).catch(() => {});
+  }
+
+  private handleRealClick(e: ClickEvent) {
+    if (!state.terrain || !e.mapPoint) return;
+    const lon = e.mapPoint.longitude ?? 0, lat = e.mapPoint.latitude ?? 0;
+    this.clickHandler?.({ side: 'left', lon, lat, district: this.districtAt(lon, lat), screen: { x: e.x, y: e.y }, pin: !!e.native?.shiftKey });
+  }
+
+  /** Bangkok (the simulated area) or the whole of Thailand. */
+  zoomTo(where: 'bangkok' | 'thailand') {
+    const target = where === 'thailand' ? new Extent({ xmin: 97.3, ymin: 5.6, xmax: 105.7, ymax: 20.5, spatialReference: WGS84 }) : { center: [100.6, 13.76], zoom: 11 };
+    this.sim.goTo(target).then(() => this.syncFromSim()).catch(() => {});
   }
 
   zoomToDistricts(ids: number[]) {

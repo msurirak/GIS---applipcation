@@ -172,4 +172,9 @@ export function defaultScenario(): Scenario {
   };
 }
 
-export const totalRainMm = (z: RainZoneDef) => (z.profile === 'peak' ? (z.rate * z.durationH) / 2 : z.rate * z.durationH);
+/** Rain a zone puts down (mm); for painted rain, at its wettest spot. */
+export const totalRainMm = (z: RainZoneDef) => {
+  let rate = z.rate;
+  if (z.kind === 'paint' && z.paint) { let m = 0; for (const v of z.paint.data) if (v > m) m = v; rate *= m; }
+  return z.profile === 'peak' ? (rate * z.durationH) / 2 : rate * z.durationH;
+};
