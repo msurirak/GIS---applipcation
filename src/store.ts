@@ -38,6 +38,8 @@ export interface AppState {
   simpleCfg: SimpleCfg;
   theme: 'light' | 'dark';
   compare: 'swipe' | 'side' | 'off';
+  /** what the left map of the Split view shows outside Terrain mode */
+  leftMap: 'real' | 'terrain';
   sidebar: boolean;
   tab: Tab;
   scenario: Scenario;
@@ -67,6 +69,7 @@ export const state: AppState = {
   simpleCfg: { step: 1, districts: [], factor: 2, sub: 1, durationH: 2, profile: 'steady', drains: 'normal', pumps: 'ok', river: 'normal' },
   theme: (read('bfs.theme') as 'light' | 'dark') || (prefersDark ? 'dark' : 'light'),
   compare: (['swipe', 'side', 'off'].includes(read('bfs.compare2') || '') ? read('bfs.compare2') : 'swipe') as 'swipe' | 'side' | 'off',
+  leftMap: (read('bfs.left') === 'terrain' ? 'terrain' : 'real') as 'real' | 'terrain',
   sidebar: true,
   tab: read('bfs.mode') === 'engine' ? 'engine' : 'rain',
   scenario: defaultScenario(),

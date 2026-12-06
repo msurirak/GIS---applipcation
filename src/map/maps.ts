@@ -660,12 +660,15 @@ export class Maps {
     return null;
   }
 
-  /** Terrain mode: the left map shows the height of the ground instead of the real event. */
-  setTerrainMode(on: boolean) {
+  /** whether the left map shows the height of the ground (Terrain mode, or Split with Terrain picked) */
+  leftTerrain = false;
+  /** The left map shows the height of the ground instead of the real event. */
+  setLeftTerrain(on: boolean) {
+    if (on === this.leftTerrain) return;
+    this.leftTerrain = on;
     this.terrain.setOn(on);
     (this.realLayers.severity as GraphicsLayer).visible = !on;
     (this.realLayers.roads as GraphicsLayer).visible = !on;
-    this.setLayers();
   }
 
   /** Move both maps (the left one follows the right one). */
@@ -674,7 +677,7 @@ export class Maps {
   }
 
   private handleRealClick(e: ClickEvent) {
-    if (!state.terrain || !e.mapPoint) return;
+    if (!this.leftTerrain || !e.mapPoint) return;
     const lon = e.mapPoint.longitude ?? 0, lat = e.mapPoint.latitude ?? 0;
     this.clickHandler?.({ side: 'left', lon, lat, district: this.districtAt(lon, lat), screen: { x: e.x, y: e.y }, pin: !!e.native?.shiftKey });
   }

@@ -49,11 +49,17 @@ function applyCompare(maps?: Maps) {
   const m = state.terrain ? 'side' : state.simple && state.simpleCfg.step < 3 ? 'off' : state.compare;
   for (const k of ['swipe', 'side', 'off']) document.body.classList.toggle(`compare-${k}`, m === k);
   for (const b of document.querySelectorAll<HTMLButtonElement>('#compareSeg button')) b.setAttribute('aria-pressed', String(b.dataset.cmp === state.compare));
+  // the left map of the Split view shows the real event or the height of the ground
+  const leftTerrain = m === 'side' && (state.terrain || state.leftMap === 'terrain');
+  document.body.classList.toggle('left-terrain', leftTerrain);
+  for (const b of document.querySelectorAll<HTMLButtonElement>('.left-pick button')) b.setAttribute('aria-pressed', String(b.dataset.left === (leftTerrain ? 'terrain' : 'real')));
   // the event card lives on whichever map shows the real event
   const card = $('#realCard');
   const home = m === 'side' ? $('#realWrap') : $('#simWrap');
   if (card.parentElement !== home) home.appendChild(card);
   if (maps) {
+    maps.setLeftTerrain(leftTerrain);
+    renderTerrainLegend();
     maps.setSwipe(m === 'swipe');
     if (m === 'side') setTimeout(() => maps.syncFromSim(), 50);
   }
@@ -278,7 +284,6 @@ async function boot() {
     if (client.status.running && wasSimple !== state.simple) client.cancel();
     if (state.engine) { if (state.overlay === 'depth') state.overlay = 'ground'; state.tab = 'engine'; }
     else { if (state.overlay === 'ground') state.overlay = 'depth'; if (state.tab === 'engine') state.tab = 'results'; }
-    maps.setTerrainMode(state.terrain);
     applyCompare(maps);
     applyModeSeg();
     hideInspector();
@@ -290,9 +295,14 @@ async function boot() {
     if (innerWidth <= 900) { state.sidebar = true; document.body.classList.add('sidebar-open'); }
   }
   for (const b of document.querySelectorAll<HTMLButtonElement>('#modeSeg button')) b.addEventListener('click', () => setMode(b.dataset.mode as 'simple' | 'pro' | 'engine' | 'terrain'));
-  maps.terrain.onDrawn = () => { if (state.terrain) { renderTerrainLegend(); updateTerrainStats(); } };
+  maps.terrain.onDrawn = () => { if (maps.leftTerrain) { renderTerrainLegend(); if (state.terrain) updateTerrainStats(); } };
+  for (const b of document.querySelectorAll<HTMLButtonElement>('.left-pick button')) b.addEventListener('click', () => {
+    state.leftMap = b.dataset.left === 'terrain' ? 'terrain' : 'real';
+    remember('bfs.left', state.leftMap);
+    hideInspector();
+    applyCompare(maps);
+  });
   for (const ev of ['status', 'start', 'done'] as const) client.on(ev, () => { if (state.terrain) updateTerrainRun(); });
-  if (state.terrain) maps.setTerrainMode(true);
   maps.onSwipeMove = (p) => {
     // labels at the top follow the divider, keep clear of the zoom and Layers buttons, and stack
     // when there is no room side by side (phones)
