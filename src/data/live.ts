@@ -1,6 +1,6 @@
 // Fetching the extra data: ArcGIS layers (BMA, OpenStreetMap), ThaiWater live readings, OpenStreetMap
 // pumping stations (Overpass) and GISTDA flood recurrence. Results are cached for the session.
-import { GISTDA_RECURRENCE, OVERPASS, THAIWATER } from './sources.ts';
+import { GISTDA_RECURRENCE, THAIWATER } from './sources.ts';
 
 const mem = new Map<string, { t: number; v: Promise<unknown> }>();
 
