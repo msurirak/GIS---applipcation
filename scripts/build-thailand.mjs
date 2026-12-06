@@ -1,16 +1,17 @@
 // Builds the whole-Thailand flood model (public/sim/th/):
 //  - country.bin: the country at 0.025° (~2.8 km) cells, each with a fill table and face heights from the
-//    90 m Copernicus GLO-90 elevation, rivers cut in along HydroRIVERS, the sea held at 0 m
+//    90 m Copernicus GLO-90 elevation, rivers cut in, the sea held at 0 m
 //  - patch-<id>.bin: 30 m ground (Copernicus GLO-30, rivers cut in) for the areas where floods are most
 //    common; the app turns each into 180 m cells when it is used
-//  - index.json: grid, patches, rivers flowing in from beyond the map, sources
-// Where floods are common: share of land within 2 m above a nearby large river (a HAND-style estimate
-// from the elevation data). Downloads are cached (TH_CACHE, default data/th).
-// Usage: node scripts/build-thailand.mjs   (needs the "shapefile" package and unzip; ~6 GB of memory)
+//  - index.json: grid, patches, rivers flowing in, sources
+// Rivers come from the elevation itself: every pixel drains to its lowest way out (priority-flood), the
+// upstream area gives the mean flow, and the mean flow the river's width and depth. Where floods are
+// common: land at most 2 m above the large river it drains to (HAND). Downloads are cached (TH_CACHE,
+// default data/th).
+// Usage: node scripts/build-thailand.mjs   (~5 GB of memory)
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { execFileSync } from 'node:child_process';
 import { fromFile } from 'geotiff';
 import { buildLevel, NO_DATA } from '../src/sim/level.ts';
 import { W_SEA } from '../src/sim/terrain.ts';
@@ -26,7 +27,7 @@ const t0 = Date.now();
 const log = (...a) => console.log(`[${((Date.now() - t0) / 1000).toFixed(0)} s]`, ...a);
 
 // ---------------------------------------------------------------- grid
-const B = { lon0: 97.3, lat1: 20.5, lon1: 105.7, lat0: 5.6 };
+const B = { lon0: 97.3, lat1: 21.5, lon1: 105.7, lat0: 5.6 }; // Thailand plus the upper Kok, Ing and Mekong valleys
 const C90 = 1 / 1200, C30 = 1 / 3600;
 const FX = Math.round((B.lon1 - B.lon0) / C90), FY = Math.round((B.lat1 - B.lat0) / C90); // 90 m pixels
 const CF = 30, CX = FX / CF, CY = FY / CF; // country cells (0.025°)
@@ -35,8 +36,13 @@ const LATM = (B.lat0 + B.lat1) / 2;
 const MY = 111320 * C90, MX = MY * Math.cos((LATM * Math.PI) / 180); // metres per 90 m pixel
 const PATCH = 20; // country cells per patch side (0.5°)
 const PATCH_F = 6; // 30 m pixels per patch cell (180 m)
+// mean flow from upstream area: Thailand's internal renewable water, about 224 km3 a year (AQUASTAT: 439 km3 in
+// total, 49% from outside) over 513,120 km2 = ~437 mm a year = 0.0139 m3/s per km2
+const Q_SPEC = 0.0139;
 const MIN_Q_COUNTRY = 50, MIN_Q_PATCH = 10, MIN_Q_HAND = 50; // m3/s mean flow of rivers that are cut in
-const HAND_M = 2, HAND_R = 160; // flood-prone: at most 2 m above a large river within 160 pixels (~15 km)
+const HAND_M = 2; // flood-prone: at most 2 m above the large river the land drains to
+// the Mekong brings water from China, Myanmar and Laos: GRDC station 2969010 Chiang Saen, 189,000 km2, mean 2,711 m3/s
+const MEKONG = { lat: 20.27, lon: 100.08, km2: 189000, q: 2711 };
 const N_PATCH = 8, MIN_PATCH_KM2 = 300;
 // river size from mean flow (Andreadis, Schumann & Pavelsky 2013): width 7.2 Q^0.5, depth 0.27 Q^0.39
 const width = (q) => 7.2 * Math.sqrt(q), depth = (q) => 0.27 * Math.pow(q, 0.39);
@@ -122,77 +128,82 @@ function seaMask(z, nx, ny) {
   return sea;
 }
 
-// ---------------------------------------------------------------- rivers (HydroRIVERS v1.0, Asia)
-async function rivers() {
-  const zip = path.join(CACHE, 'HydroRIVERS_v10_as_shp.zip');
-  await download('https://data.hydrosheds.org/file/HydroRIVERS/HydroRIVERS_v10_as_shp.zip', zip);
-  const dir = path.join(CACHE, 'hydrorivers');
-  if (!fs.existsSync(dir)) { fs.mkdirSync(dir); execFileSync('unzip', ['-q', '-o', zip, '-d', dir]); }
-  const find = (d, ext) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) { const r = find(p, ext); if (r) return r; } else if (e.name.endsWith(ext)) return p; } return null; };
-  const shp = find(dir, '.shp'), dbf = find(dir, '.dbf');
-  const mod = await import('shapefile');
-  const src = await (mod.default ?? mod).open(shp, dbf);
-  const out = [];
-  for (let r = await src.read(); !r.done; r = await src.read()) {
-    const p = r.value.properties;
-    if (p.DIS_AV_CMS < MIN_Q_PATCH) continue;
-    const c = r.value.geometry.coordinates;
-    if (!c.some(([lo, la]) => lo >= B.lon0 - 0.1 && lo <= B.lon1 + 0.1 && la >= B.lat0 - 0.1 && la <= B.lat1 + 0.1)) continue;
-    out.push({ id: p.HYRIV_ID, next: p.NEXT_DOWN, dn: p.DIST_DN_KM, q: p.DIS_AV_CMS, c });
+// ---------------------------------------------------------------- drainage from the elevation data
+// Priority-flood (Barnes et al. 2014) from the sea and the map edge: every pixel drains to the neighbour it
+// was reached from, depressions are filled to their spill height, and the pop order is a valid
+// downstream-first order for upstream areas and heights above the river (HAND).
+const KEY0 = 2000, NK = 36000;
+const key = (v) => Math.max(0, Math.min(NK - 1, Math.round(v * 10) + KEY0));
+const REV = [1, 0, 3, 2, 7, 6, 5, 4];
+function drainage(z, sea, nx, ny) {
+  const n = nx * ny, dir = new Uint8Array(n), fz = new Int16Array(n), order = new Int32Array(n), next = new Int32Array(n);
+  const heads = new Int32Array(NK).fill(-1);
+  const OFF = [-1, 1, -nx, nx, -nx - 1, -nx + 1, nx - 1, nx + 1], DX = [-1, 1, 0, 0, -1, 1, -1, 1];
+  const push = (p, k) => { fz[p] = k - KEY0; next[p] = heads[k]; heads[k] = p; };
+  for (let p = 0; p < n; p++) if (sea[p]) dir[p] = 9;
+  for (let p = 0; p < n; p++) {
+    const x = p % nx, y = (p / nx) | 0;
+    if (sea[p]) {
+      let shore = false;
+      for (let k = 0; k < 8 && !shore; k++) { const dx = DX[k]; if ((dx < 0 && x === 0) || (dx > 0 && x === nx - 1)) continue; const r = p + OFF[k]; if (r >= 0 && r < n && !sea[r]) shore = true; }
+      if (shore) push(p, key(0));
+    } else if (x === 0 || y === 0 || x === nx - 1 || y === ny - 1) { dir[p] = 10; push(p, key(z[p])); }
   }
-  out.sort((a, b) => b.dn - a.dn); // upstream first
-  return out;
+  let cur = 0, count = 0;
+  for (;;) {
+    while (cur < NK && heads[cur] < 0) cur++;
+    if (cur >= NK) break;
+    const p = heads[cur];
+    heads[cur] = next[p];
+    order[count++] = p;
+    const x = p % nx;
+    for (let k = 0; k < 8; k++) {
+      const dx = DX[k];
+      if ((dx < 0 && x === 0) || (dx > 0 && x === nx - 1)) continue;
+      const r = p + OFF[k];
+      if (r < 0 || r >= n || dir[r]) continue;
+      dir[r] = REV[k] + 1;
+      push(r, Math.max(key(z[r]), cur));
+    }
+  }
+  return { dir, fz, order, count, OFF };
 }
 
-/** Cuts the rivers into a height grid (z, m; changed in place). Returns the channel mask and the river's
- *  water surface on channel pixels. The water surface follows the ground along the river (a running median
- *  of 7 samples), never rising downstream; the bed is one river depth below it. */
-function cutRivers(g, z, sea, reaches, minQ, mx) {
-  const n = g.nx * g.ny, chan = new Uint8Array(n), ws = new Float32Array(n).fill(NaN);
-  const capIn = new Map();
-  const lat0 = g.lat1 - g.ny * g.cell, lon1 = g.lon0 + g.nx * g.cell;
-  const near = (lo, la) => lo >= g.lon0 - 0.05 && lo <= lon1 + 0.05 && la >= lat0 - 0.05 && la <= g.lat1 + 0.05;
-  for (const r of reaches) {
-    if (r.q < minQ || !r.c.some(([lo, la]) => near(lo, la))) continue;
-    const samples = [];
-    for (let k = 0; k + 1 < r.c.length; k++) {
-      const [ax, ay] = r.c[k], [bx, by] = r.c[k + 1];
-      const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / (g.cell / 3)));
-      for (let s = 0; s < steps; s++) {
-        const lo = ax + ((bx - ax) * s) / steps, la = ay + ((by - ay) * s) / steps;
-        if (lo < g.lon0 || lo >= lon1 || la <= lat0 || la > g.lat1) { samples.push(-1); continue; }
-        const p = Math.floor((g.lat1 - la) / g.cell) * g.nx + Math.floor((lo - g.lon0) / g.cell);
-        if (samples.length && samples[samples.length - 1] === p) continue;
-        samples.push(p);
-      }
-    }
-    const zs = samples.map((p) => (p < 0 || sea[p] ? NaN : chan[p] ? ws[p] : z[p]));
-    let cap = capIn.get(r.id) ?? Infinity;
-    const W = width(r.q), D = depth(r.q), rad = Math.max(0, Math.floor((W / mx - 1) / 2));
-    for (let k = 0; k < samples.length; k++) {
-      const p = samples[k];
-      if (p < 0) continue;
-      if (sea[p]) { cap = Math.min(cap, 0); continue; }
-      const win = [];
-      for (let j = Math.max(0, k - 3); j <= Math.min(samples.length - 1, k + 3); j++) if (!Number.isNaN(zs[j])) win.push(zs[j]);
-      win.sort((a, b) => a - b);
-      const med = win.length ? win[win.length >> 1] : z[p];
-      cap = Math.min(cap, med);
-      const bed = cap - D;
-      const x = p % g.nx, y = (p / g.nx) | 0;
-      for (let dy = -rad; dy <= rad; dy++) for (let dx = -rad; dx <= rad; dx++) {
-        const xx = x + dx, yy = y + dy;
-        if (xx < 0 || yy < 0 || xx >= g.nx || yy >= g.ny) continue;
-        const q = yy * g.nx + xx;
-        if (sea[q]) continue;
-        if (!chan[q] || bed < z[q]) z[q] = Math.min(z[q], bed);
-        ws[q] = chan[q] ? Math.min(ws[q], cap) : cap;
-        chan[q] = 1;
-      }
-    }
-    if (r.next) capIn.set(r.next, Math.min(capIn.get(r.next) ?? Infinity, cap));
+/** Upstream area (km2) of every pixel; `extra` (optional) adds area flowing in at a pixel. */
+function upstream(d, nx, ny, lat1, cell, mx0, my, extra = null) {
+  const acc = new Float32Array(nx * ny);
+  const rowKm2 = new Float32Array(ny);
+  for (let y = 0; y < ny; y++) rowKm2[y] = (mx0 * Math.cos(((lat1 - (y + 0.5) * cell) * Math.PI) / 180) * my) / 1e6;
+  for (let k = d.count - 1; k >= 0; k--) {
+    const p = d.order[k];
+    acc[p] += rowKm2[(p / nx) | 0] + (extra ? extra[p] : 0);
+    const dd = d.dir[p];
+    if (dd >= 1 && dd <= 8) acc[p + d.OFF[dd - 1]] += acc[p];
   }
-  return { chan, ws };
+  return acc;
+}
+
+/** Cuts the rivers (upstream area ≥ minKm2) into the ground (z, m; changed in place): water surface = the
+ *  filled drainage height (never rising downstream), bed one river depth below, width from the mean flow.
+ *  onChannel(p, ws) is called for every channel pixel. */
+function cutChannels(z, sea, d, acc, nx, ny, minKm2, mx, onChannel) {
+  const chan = new Uint8Array(nx * ny);
+  for (let p = 0; p < nx * ny; p++) {
+    if (acc[p] < minKm2 || sea[p]) continue;
+    const q = Q_SPEC * acc[p], ws = d.fz[p] / 10, bed = ws - depth(q);
+    const rad = Math.max(0, Math.floor((width(q) / mx - 1) / 2));
+    const x = p % nx, y = (p / nx) | 0;
+    for (let dy = -rad; dy <= rad; dy++) for (let dx = -rad; dx <= rad; dx++) {
+      const xx = x + dx, yy = y + dy;
+      if (xx < 0 || yy < 0 || xx >= nx || yy >= ny) continue;
+      const r = yy * nx + xx;
+      if (sea[r]) continue;
+      if (bed < z[r]) z[r] = bed;
+      chan[r] = 1;
+      onChannel(r, ws);
+    }
+  }
+  return chan;
 }
 
 // ---------------------------------------------------------------- PNG previews (for checking)
@@ -205,16 +216,53 @@ function png(file, w, h, rgb) {
   fs.writeFileSync(file, Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]));
 }
 
-// ---------------------------------------------------------------- 1. country ground, sea, rivers
-const reaches = await rivers();
-log(`rivers: ${reaches.length} reaches with ≥ ${MIN_Q_PATCH} m3/s in the area`);
+// ---------------------------------------------------------------- 1. country ground, sea, drainage, rivers
 const G90 = { lon0: B.lon0, lat1: B.lat1, nx: FX, ny: FY, cell: C90 };
 const z90 = await mosaic(90, G90);
 log(`90 m ground: ${FX} x ${FY}`);
 const sea90 = seaMask(z90, FX, FY);
-const { chan: chan90, ws: ws90 } = cutRivers(G90, z90, sea90, reaches, MIN_Q_COUNTRY, MX);
-log('rivers cut into the 90 m ground');
+const MX0 = MY; // metres per 90 m pixel east-west at the equator (times cos(latitude) per row)
+const d90 = drainage(z90, sea90, FX, FY);
+log(`drainage: ${d90.count} pixels ordered`);
+let acc90 = upstream(d90, FX, FY, B.lat1, C90, MX0, MY);
+// the Mekong's water from beyond the map, added where it passes Chiang Saen
+{
+  const gx = Math.round((MEKONG.lon - B.lon0) / C90), gy = Math.round((B.lat1 - MEKONG.lat) / C90);
+  let g = -1;
+  for (let y = gy - 40; y <= gy + 40; y++) for (let x = gx - 40; x <= gx + 40; x++) { const p = y * FX + x; if (g < 0 || acc90[p] > acc90[g]) g = p; }
+  const extra = Math.max(0, MEKONG.km2 - acc90[g]);
+  log(`Mekong at Chiang Saen: ${Math.round(acc90[g])} km2 drain to it on the map; ${Math.round(extra)} km2 added from beyond`);
+  for (let p = g; ; ) { acc90[p] += extra; const dd = d90.dir[p]; if (dd < 1 || dd > 8) break; p += d90.OFF[dd - 1]; }
+  MEKONG.pixel = g; MEKONG.extraKm2 = extra;
+}
+const A_COUNTRY = MIN_Q_COUNTRY / Q_SPEC, A_PATCH = MIN_Q_PATCH / Q_SPEC, A_HAND = MIN_Q_HAND / Q_SPEC;
 
+// where floods are common: land at most HAND_M above the large river it drains to (before the rivers are cut in)
+const CELLKM2 = (MX * MY * CF * CF) / 1e6;
+const prone = new Float32Array(CX * CY);
+{
+  const dl = new Float32Array(FX * FY).fill(NaN);
+  const rowKm2 = (y) => (MX0 * Math.cos(((B.lat1 - (y + 0.5) * C90) * Math.PI) / 180) * MY) / 1e6;
+  for (let k = 0; k < d90.count; k++) {
+    const p = d90.order[k];
+    if (acc90[p] >= A_HAND && !sea90[p]) { dl[p] = d90.fz[p] / 10; continue; }
+    const dd = d90.dir[p];
+    if (dd >= 1 && dd <= 8) dl[p] = dl[p + d90.OFF[dd - 1]];
+  }
+  for (let p = 0; p < FX * FY; p++) {
+    if (sea90[p] || Number.isNaN(dl[p]) || acc90[p] >= A_HAND) continue;
+    const h = z90[p] - dl[p];
+    if (h <= HAND_M) { const y = (p / FX) | 0, x = p % FX; prone[Math.floor(y / CF) * CX + Math.floor(x / CF)] += rowKm2(y); }
+  }
+}
+
+// rivers cut into the 90 m ground; lowest river surface per country cell (for the start)
+const minWs = new Float32Array(CX * CY).fill(Infinity);
+const chan90 = cutChannels(z90, sea90, d90, acc90, FX, FY, A_COUNTRY, MX, (p, ws) => {
+  const i = Math.floor(((p / FX) | 0) / CF) * CX + Math.floor((p % FX) / CF);
+  if (ws < minWs[i]) minWs[i] = ws;
+});
+log(`rivers cut in: ${chan90.reduce((a, b) => a + b, 0)} pixels`);
 // the model area: Thailand (Natural Earth) plus ~22 km; beyond it cells hold 0 m and take any outflow
 const neFile = path.join(CACHE, 'ne_10m_admin_0_countries.geojson');
 await download('https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_admin_0_countries.geojson', neFile);
@@ -232,12 +280,30 @@ for (let y = 0; y < CY; y++) for (let x = 0; x < CX; x++) {
   }
 }
 
+// rivers flowing into the model area (mean flow from their upstream area), and the Mekong from beyond the map
+const cellIdx = (p) => Math.floor(((p / FX) | 0) / CF) * CX + Math.floor((p % FX) / CF);
+const inflowAt = new Float64Array(CX * CY);
+for (let p = 0; p < FX * FY; p++) {
+  if (acc90[p] < A_COUNTRY || sea90[p]) continue;
+  const dd = d90.dir[p];
+  if (dd < 1 || dd > 8) continue;
+  const i = cellIdx(p), j = cellIdx(p + d90.OFF[dd - 1]);
+  if (!active[i] && active[j]) inflowAt[j] += Q_SPEC * acc90[p];
+}
+if (active[cellIdx(MEKONG.pixel)]) inflowAt[cellIdx(MEKONG.pixel)] += MEKONG.q * (MEKONG.extraKm2 / MEKONG.km2);
+const lonOf = (i) => +(B.lon0 + ((i % CX) + 0.5) * CELL).toFixed(3), latOf = (i) => +(B.lat1 - (Math.floor(i / CX) + 0.5) * CELL).toFixed(3);
+const inflows = [];
+for (let i = 0; i < CX * CY; i++) if (inflowAt[i] > 0) inflows.push({ lon: lonOf(i), lat: latOf(i), q: Math.round(inflowAt[i]), mekong: i === cellIdx(MEKONG.pixel) || undefined });
+log(`rivers flowing in: ${inflows.length}, ${Math.round(inflows.reduce((s, f) => s + f.q, 0))} m3/s on average`);
+
 // ---------------------------------------------------------------- 2. country level
-const fine = { nx: FX, ny: FY, z: new Float32Array(FX * FY), d: new Uint8Array(FX * FY), w: new Uint8Array(FX * FY), cf: new Uint8Array(FX * FY) };
-for (let p = 0; p < FX * FY; p++) { fine.z[p] = z90[p] * 100; if (sea90[p]) fine.w[p] = W_SEA; }
+const minLand = new Float32Array(CX * CY).fill(Infinity);
+for (let p = 0; p < FX * FY; p++) if (!sea90[p] && !chan90[p]) { const i = cellIdx(p); if (z90[p] < minLand[i]) minLand[i] = z90[p]; }
+for (let p = 0; p < FX * FY; p++) z90[p] *= 100; // cm for the level builder
+const fine = { nx: FX, ny: FY, z: z90, d: new Uint8Array(FX * FY), w: new Uint8Array(FX * FY), cf: new Uint8Array(FX * FY) };
+for (let p = 0; p < FX * FY; p++) if (sea90[p]) fine.w[p] = W_SEA;
 const fm = { nx: FX, ny: FY, lon0: B.lon0, lat1: B.lat1, cell: C90, dx: MX, dy: MY };
 const country = buildLevel(fine, fm, { name: 'country', factor: CF, fx0: 0, fy0: 0, nx: CX, ny: CY }, { crest: -100, sigma: Float32Array.of(1), M: 8, lanes: 10, coastWall: null });
-fine.z = null;
 const M = country.M, n = country.n;
 for (let i = 0; i < n; i++) {
   if (active[i] || country.fixed[i]) continue;
@@ -247,60 +313,19 @@ for (let i = 0; i < n; i++) {
   country.top[i] = 1; country.zRef[i] = NO_DATA; country.sN[i] = 0; country.landArea[i] = 0;
 }
 log(`country level: ${CX} x ${CY} cells, ${active.reduce((a, b) => a + b, 0)} in the model area`);
-
-// rivers at their usual level at the start; rivers flowing in from beyond the model area
-const startLevel = new Float32Array(n).fill(NaN);
-const minWs = new Float32Array(n).fill(Infinity), minLand = new Float32Array(n).fill(Infinity);
-for (let y = 0; y < FY; y++) for (let x = 0; x < FX; x++) {
-  const p = y * FX + x, i = Math.floor(y / CF) * CX + Math.floor(x / CF);
-  if (sea90[p]) continue;
-  if (chan90[p]) minWs[i] = Math.min(minWs[i], ws90[p]); else minLand[i] = Math.min(minLand[i], z90[p]);
-}
-for (let i = 0; i < n; i++) if (!country.fixed[i] && Number.isFinite(minWs[i])) startLevel[i] = Math.min(minWs[i], minLand[i]);
 const cellArea = country.dx * country.dy;
-const sources = new Float32Array(n), inflows = [];
-for (const r of reaches) {
-  if (r.q < MIN_Q_COUNTRY) continue;
-  let wasIn = null;
-  for (const [lo, la] of r.c) {
-    const cx = Math.floor((lo - B.lon0) / CELL), cy = Math.floor((B.lat1 - la) / CELL);
-    const i = cx >= 0 && cy >= 0 && cx < CX && cy < CY ? cy * CX + cx : -1;
-    const inside = i >= 0 && !country.fixed[i];
-    if (inside && wasIn === false) { sources[i] += r.q / cellArea; inflows.push({ lon: +lo.toFixed(4), lat: +la.toFixed(4), q: Math.round(r.q) }); }
-    wasIn = inside;
-  }
-}
-log(`rivers flowing in: ${inflows.length} (${inflows.reduce((s, f) => s + f.q, 0)} m3/s on average)`);
-
-// ---------------------------------------------------------------- 3. where floods are common
-// nearest large river (by distance on the 90 m grid) and its water surface, for every land pixel
-const near = new Float32Array(FX * FY).fill(NaN);
-let front = [];
-for (let p = 0; p < FX * FY; p++) if (chan90[p] && !sea90[p]) { near[p] = ws90[p]; front.push(p); }
-for (let step = 0; step < HAND_R && front.length; step++) {
-  const next = [];
-  for (const p of front) {
-    const x = p % FX;
-    for (const r of [x > 0 ? p - 1 : -1, x < FX - 1 ? p + 1 : -1, p - FX, p + FX]) {
-      if (r < 0 || r >= FX * FY || !Number.isNaN(near[r]) || sea90[r]) continue;
-      near[r] = near[p]; next.push(r);
-    }
-  }
-  front = next;
-}
-const prone = new Float32Array(n); // km2 of flood-prone land per country cell
-const pixKm2 = (MX * MY) / 1e6;
-for (let y = 0; y < FY; y++) for (let x = 0; x < FX; x++) {
-  const p = y * FX + x;
-  if (sea90[p] || chan90[p] || Number.isNaN(near[p])) continue;
-  const h = z90[p] - near[p];
-  if (h <= HAND_M && h >= -5) prone[Math.floor(y / CF) * CX + Math.floor(x / CF)] += pixKm2;
+const startLevel = new Float32Array(n).fill(NaN), sources = new Float32Array(n);
+for (let i = 0; i < n; i++) {
+  if (country.fixed[i]) continue;
+  if (Number.isFinite(minWs[i])) startLevel[i] = Math.min(minWs[i], minLand[i]);
+  sources[i] = inflowAt[i] / cellArea;
 }
 const proneShare = new Uint8Array(n);
-for (let i = 0; i < n; i++) proneShare[i] = country.fixed[i] ? 0 : Math.min(255, Math.round((prone[i] / (cellArea / 1e6)) * 255));
+for (let i = 0; i < n; i++) proneShare[i] = country.fixed[i] ? 0 : Math.min(255, Math.round((prone[i] / CELLKM2) * 255));
 log(`flood-prone land: ${Math.round(prone.reduce((a, b, i) => a + (country.fixed[i] ? 0 : b), 0))} km2`);
 
-// patches: the 0.5° squares with the most flood-prone land, not overlapping, outside Bangkok's own model
+// ---------------------------------------------------------------- 3. patches where floods are common
+// the 0.5° squares with the most flood-prone land, not overlapping, outside Bangkok's own model
 const grid = JSON.parse(fs.readFileSync(path.join(ROOT, 'public', 'sim', 'grid.json'), 'utf8')).fine;
 const bkk = { lon0: grid.lon0, lon1: grid.lon0 + grid.nx * grid.cell, lat1: grid.lat1, lat0: grid.lat1 - grid.ny * grid.cell };
 const sat = new Float64Array((CX + 1) * (CY + 1));
@@ -315,8 +340,8 @@ while (patches.length < N_PATCH) {
     let clash = false;
     for (let yy = y; yy < y + PATCH && !clash; yy++) for (let xx = x; xx < x + PATCH; xx++) if (taken[yy * CX + xx]) { clash = true; break; }
     if (clash) continue;
-    const s = winSum(x, y);
-    if (!best || s > best.s) best = { x, y, s };
+    const sum = winSum(x, y);
+    if (!best || sum > best.s) best = { x, y, s: sum };
   }
   if (!best || best.s < MIN_PATCH_KM2) break;
   for (let yy = best.y; yy < best.y + PATCH; yy++) for (let xx = best.x; xx < best.x + PATCH; xx++) taken[yy * CX + xx] = 1;
@@ -331,7 +356,7 @@ log(`patches: ${patches.map((p) => `${p.cx},${p.cy} ${p.proneKm2} km2`).join('; 
     const p = y * s * FX + x * s, o = (y * w + x) * 3, i = Math.floor((y * s) / CF) * CX + Math.floor((x * s) / CF);
     if (sea90[p]) { rgb.set([170, 200, 230], o); continue; }
     if (chan90[p]) { rgb.set([20, 60, 200], o); continue; }
-    const v = Math.max(0, Math.min(1, Math.log1p(Math.max(0, z90[p])) / Math.log1p(1500)));
+    const v = Math.max(0, Math.min(1, Math.log1p(Math.max(0, z90[p] / 100)) / Math.log1p(1500)));
     let c = [Math.round(120 + 120 * v), Math.round(170 + 60 * v), Math.round(110 + 120 * v)];
     if (!active[i]) c = c.map((u) => Math.round(u * 0.55));
     if (proneShare[i] > 40) c = [Math.round(c[0] * 0.5 + 255 * 0.5 * (proneShare[i] / 255)), Math.round(c[1] * 0.6), Math.round(c[2] * 0.6)];
@@ -365,7 +390,24 @@ for (let k = 0; k < patches.length; k++) {
   const z = await mosaic(30, g);
   const sea = seaMask(z, px, px);
   const mx = (MX / 3) * Math.cos(((lat1 - size / 2) * Math.PI) / 180) / Math.cos((LATM * Math.PI) / 180), my = MY / 3;
-  const { chan, ws } = cutRivers(g, z, sea, reaches, MIN_Q_PATCH, mx);
+  // drainage on the 30 m ground; water from upstream of the patch comes in where the 90 m drainage enters it
+  const X0 = pt.cx * CF, Y0 = pt.cy * CF, W90 = PATCH * CF;
+  const extra = new Float32Array(px * px);
+  let injected = 0;
+  for (let y = Y0 - 1; y <= Y0 + W90; y++) for (let x = X0 - 1; x <= X0 + W90; x++) {
+    if (x >= X0 && x < X0 + W90 && y >= Y0 && y < Y0 + W90) continue;
+    if (x < 0 || y < 0 || x >= FX || y >= FY) continue;
+    const P = y * FX + x, dd = d90.dir[P];
+    if (dd < 1 || dd > 8 || acc90[P] < 50) continue;
+    const D = P + d90.OFF[dd - 1], dx = (D % FX) - X0, dy = ((D / FX) | 0) - Y0;
+    if (dx < 0 || dy < 0 || dx >= W90 || dy >= W90) continue;
+    extra[(dy * 3 + 1) * px + dx * 3 + 1] += acc90[P];
+    injected += acc90[P];
+  }
+  const d30 = drainage(z, sea, px, px);
+  const acc30 = upstream(d30, px, px, lat1, C30, MX0 / 3, my, extra);
+  const ws = new Float32Array(px * px).fill(NaN);
+  const chan = cutChannels(z, sea, d30, acc30, px, px, A_PATCH, mx, (q, w) => { ws[q] = Number.isNaN(ws[q]) ? w : Math.min(ws[q], w); });
   const zc = new Int32Array(px * px), w = new Uint8Array(px * px);
   let zmin = Infinity, zmax = -Infinity;
   for (let p = 0; p < px * px; p++) { zc[p] = Math.round(z[p] * 100); if (sea[p]) w[p] = W_SEA; zmin = Math.min(zmin, zc[p]); zmax = Math.max(zmax, zc[p]); }
@@ -389,8 +431,10 @@ for (let k = 0; k < patches.length; k++) {
   ]);
   const gz = zlib.gzipSync(pack, { level: 9 });
   fs.writeFileSync(path.join(OUT, `patch-${id}.bin`), gz);
-  patchMeta.push({ id, name, lon0: +lon0.toFixed(4), lat1: +lat1.toFixed(4), size, cx0: pt.cx, cy0: pt.cy, cells: nc * nc, proneKm2: pt.proneKm2, bytes: gz.length, rivers: chan.reduce((a, b) => a + b, 0) });
-  log(`patch ${id} ${name.en} / ${name.th}: ${(gz.length / 1e6).toFixed(1)} MB`);
+  let maxKm2 = 0;
+  for (let q = 0; q < px * px; q++) if (acc30[q] > maxKm2) maxKm2 = acc30[q];
+  patchMeta.push({ id, name, lon0: +lon0.toFixed(4), lat1: +lat1.toFixed(4), size, cx0: pt.cx, cy0: pt.cy, cells: nc * nc, proneKm2: pt.proneKm2, bytes: gz.length, biggestRiverKm2: Math.round(maxKm2) });
+  log(`patch ${id} ${name.en} / ${name.th}: ${(gz.length / 1e6).toFixed(1)} MB; ${Math.round(injected)} km2 flows in, biggest river ${Math.round(maxKm2)} km2, ${chan.reduce((a, b) => a + b, 0)} river pixels`);
 }
 
 // ---------------------------------------------------------------- 5. write the country pack and index
@@ -420,10 +464,18 @@ fs.writeFileSync(path.join(OUT, 'index.json'), JSON.stringify({
   grid: { lon0: B.lon0, lat1: B.lat1, cell: CELL, nx: CX, ny: CY, dx: Math.round(country.dx), dy: Math.round(country.dy) },
   patches: patchMeta,
   inflows,
-  settings: { minQCountry: MIN_Q_COUNTRY, minQPatch: MIN_Q_PATCH, floodProne: `≤ ${HAND_M} m above a river with ≥ ${MIN_Q_HAND} m3/s mean flow, within ${Math.round((HAND_R * MX) / 1000)} km`, riverSize: 'width 7.2 Q^0.5, depth 0.27 Q^0.39 (Andreadis et al. 2013)', modelArea: 'Thailand (Natural Earth) plus ~22 km' },
+  settings: {
+    rivers: `drainage from the elevation (priority-flood); rivers cut in from ${MIN_Q_COUNTRY} m3/s (country) and ${MIN_Q_PATCH} m3/s (patches) mean flow`,
+    meanFlow: `${Q_SPEC} m3/s per km2 upstream (~437 mm a year: Thailand's internal renewable water, AQUASTAT)`,
+    mekong: `GRDC 2969010 Chiang Saen: ${MEKONG.km2} km2, mean ${MEKONG.q} m3/s`,
+    floodProne: `≤ ${HAND_M} m above the river (≥ ${MIN_Q_HAND} m3/s) the land drains to`,
+    riverSize: 'width 7.2 Q^0.5, depth 0.27 Q^0.39 (Andreadis et al. 2013)',
+    modelArea: 'Thailand (Natural Earth) plus ~22 km',
+  },
   sources: [
     { name: 'Copernicus DEM GLO-90 and GLO-30', by: 'ESA / European Union, Copernicus programme; produced using Copernicus WorldDEM data (© DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018)', url: 'https://registry.opendata.aws/copernicus-dem/' },
-    { name: 'HydroRIVERS v1.0', by: 'Lehner & Grill 2013, www.hydrosheds.org', url: 'https://www.hydrosheds.org/products/hydrorivers' },
+    { name: 'Mekong mean flow at Chiang Saen (station 2969010)', by: 'Global Runoff Data Centre (GRDC)', url: 'https://www.compositerunoff.sr.unh.edu/html/Polygons/P2969010.html' },
+    { name: 'Renewable water resources of Thailand', by: 'FAO AQUASTAT', url: 'https://www.fao.org/aquastat/' },
     { name: 'Natural Earth admin-0 countries (Thailand outline)', by: 'Natural Earth (public domain)', url: 'https://www.naturalearthdata.com/' },
     { name: 'Patch names', by: '© OpenStreetMap contributors (Nominatim)', url: 'https://nominatim.openstreetmap.org/' },
   ],
