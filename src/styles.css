@@ -465,3 +465,7 @@ details.more .kv.raw dd { text-align: left; font-weight: 400; word-break: break-
 /* Terrain mode: the height of the ground, no simulation controls */
 body.terrain .timeline, body.terrain .compare-ctl, body.terrain .layers-pop .cmp-only { display: none !important; }
 body.terrain .logo { background: color-mix(in srgb, #15803d 18%, var(--accent-soft)); color: #15803d; }
+.badge .terrain-only { display: none; }
+body.terrain .badge.sim [data-i18n="map.sim"] { display: none; }
+body.terrain .badge.sim .terrain-only { display: inline; }
+body.terrain .badge.sim .dot { background: #15803d; }
