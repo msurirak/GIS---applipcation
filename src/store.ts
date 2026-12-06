@@ -40,6 +40,8 @@ export interface AppState {
   compare: 'swipe' | 'side' | 'off';
   /** what the left map of the Split view shows outside Terrain mode */
   leftMap: 'real' | 'terrain';
+  /** Terrain mode's own view: Split (two maps), Swipe (a line on one map) or Off (terrain only) */
+  terrainCompare: 'swipe' | 'side' | 'off';
   sidebar: boolean;
   tab: Tab;
   scenario: Scenario;
@@ -70,6 +72,7 @@ export const state: AppState = {
   theme: (read('bfs.theme') as 'light' | 'dark') || (prefersDark ? 'dark' : 'light'),
   compare: (['swipe', 'side', 'off'].includes(read('bfs.compare2') || '') ? read('bfs.compare2') : 'swipe') as 'swipe' | 'side' | 'off',
   leftMap: (read('bfs.left') === 'terrain' ? 'terrain' : 'real') as 'real' | 'terrain',
+  terrainCompare: (['swipe', 'side', 'off'].includes(read('bfs.tcompare') || '') ? read('bfs.tcompare') : 'side') as 'swipe' | 'side' | 'off',
   sidebar: true,
   tab: read('bfs.mode') === 'engine' ? 'engine' : 'rain',
   scenario: defaultScenario(),
@@ -96,3 +99,6 @@ export function emit(...topics: Topic[]) {
   const done = new Set<() => void>();
   for (const tp of topics) for (const fn of subs.get(tp) || []) if (!done.has(fn)) { done.add(fn); fn(); }
 }
+
+/** The Split/Swipe/Off choice of the current mode (Terrain mode keeps its own). */
+export const compareNow = () => (state.terrain ? state.terrainCompare : state.compare);
