@@ -1,32 +1,59 @@
-// Sidebar for Terrain mode: how the height colours are spread, hill shading, an optional
-// "land below this height" tint, quick places to go, and where the heights come from.
-import { h } from './dom.ts';
-import { pick } from '../i18n.ts';
+// Sidebar for Terrain mode, which is a split screen: the height of the ground on the left map and the
+// flood simulation on the right map. Each map has its own section with a few big, simple controls.
+import { h, svg, ICONS } from './dom.ts';
+import { pick, t, type Key } from '../i18n.ts';
+import { state, emit, type Overlay } from '../store.ts';
 import { type Ctx, fmt } from '../ctx.ts';
-import { sec, slider, renderPanel } from './panels.ts';
-import type { RangeMode } from '../map/terrain.ts';
+import { sec, renderPanel, quickRainButtons } from './panels.ts';
+import { newZoneId } from '../sim/presets.ts';
+import { TMD_CLASSES, fieldGrid } from '../data/rain-pattern.ts';
 
 const L = (en: string, th: string) => pick({ en, th });
 let statsEl: HTMLElement | null = null;
+let runEl: HTMLElement | null = null;
 let lastCtx: Ctx | null = null;
 let waterLevel = 2; // remembered while the tint is off
 
 const m = (v: number, d = 0) => `${fmt(v, d)} ${L('m', 'ม.')}`;
 const mh = (v: number) => m(v, Math.abs(v) < 10 ? 1 : 0);
 
+function seg<T extends string | number>(options: { v: T; label: string }[], value: T, onPick: (v: T) => void) {
+  return h('div', { class: 'seg full big' }, ...options.map((o) => h('button', {
+    type: 'button', 'aria-pressed': String(o.v === value), onclick: () => onPick(o.v),
+  }, o.label)));
+}
+const field = (label: string, ...body: (Node | null)[]) => h('div', { class: 'field' }, h('div', { class: 'lbl' }, label), ...body);
+const sideHead = (side: 'left' | 'right', title: string) => h('span', { class: 'side-head' },
+  h('span', { class: `side-icon ${side}` }, side === 'left' ? '◧' : '◨'), title);
+
 function statsBody(ctx: Ctx): Node[] {
   const s = ctx.maps.terrain.shown;
   if (!s) return [h('p', { class: 'note' }, L('Loading heights…', 'กำลังโหลดความสูง…'))];
   if (!Number.isFinite(s.min)) return [h('p', { class: 'note' }, L('Only sea on screen.', 'บนจอมีแต่ทะเล'))];
-  return [h('dl', { class: 'kv' },
-    h('dt', null, L('Lowest ground on screen', 'พื้นต่ำสุดบนจอ')), h('dd', null, mh(s.min)),
-    h('dt', null, L('Highest ground on screen', 'พื้นสูงสุดบนจอ')), h('dd', null, mh(s.max)),
-    h('dt', null, L('Colours run from', 'ช่วงสี')), h('dd', null, `${fmt(s.lo)}–${m(s.hi)}`))];
+  return [h('p', { class: 'note', style: 'margin:0' }, L(`On screen: lowest ${mh(s.min)}, highest ${mh(s.max)}`, `บนจอ: ต่ำสุด ${mh(s.min)} สูงสุด ${mh(s.max)}`))];
 }
 
-/** Called after every new terrain picture, so the numbers follow the map without redrawing the panel. */
+function runBody(ctx: Ctx): Node[] {
+  const st = ctx.client.status, r = ctx.client.result;
+  const rain = state.scenario.rain[0]?.label;
+  const text = st.phase === 'running' ? L(`Running… ${Math.round(st.share * 100)}%`, `กำลังจำลอง… ${Math.round(st.share * 100)}%`)
+    : r && r.frames.length ? L(`Showing: ${r.scenario.rain[0]?.label || 'last run'}. Move the time slider under the maps.`, `แสดง: ${r.scenario.rain[0]?.label || 'ผลล่าสุด'} เลื่อนแถบเวลาใต้แผนที่ได้`)
+      : L(`No run yet${rain ? ` (rain set: ${rain})` : ''}. Pick a rain above.`, `ยังไม่ได้จำลอง${rain ? ` (ฝนที่ตั้งไว้: ${rain})` : ''} เลือกฝนด้านบน`);
+  return [
+    h('p', { class: 'note', style: 'margin:0 0 6px' }, text),
+    h('div', { style: 'display:flex;gap:6px' },
+      h('button', { class: `btn ${st.running ? 'danger' : 'primary'}`, type: 'button', style: 'flex:1', onclick: () => (st.running ? ctx.client.cancel() : ctx.run()) },
+        svg(st.running ? ICONS.stop : ICONS.run, 15), st.running ? L('Stop', 'หยุด') : L('Run again', 'จำลองอีกครั้ง'))),
+  ];
+}
+
+/** Called after the terrain changes, so the numbers follow the map without redrawing the panel. */
 export function updateTerrainStats() {
   if (statsEl?.isConnected && lastCtx) statsEl.replaceChildren(...statsBody(lastCtx));
+}
+/** Called when the simulation starts, moves on or finishes. */
+export function updateTerrainRun() {
+  if (runEl?.isConnected && lastCtx) runEl.replaceChildren(...runBody(lastCtx));
 }
 
 export function terrainPanel(ctx: Ctx): HTMLElement {
@@ -34,70 +61,81 @@ export function terrainPanel(ctx: Ctx): HTMLElement {
   const tr = ctx.maps.terrain;
   const s = tr.settings;
   statsEl = h('div', null, ...statsBody(ctx));
+  runEl = h('div', null, ...runBody(ctx));
+  const redo = () => renderPanel();
 
-  // ---- colour range
-  const ranges: { v: RangeMode; b: string; small: string }[] = [
-    { v: 'auto', b: L('Auto', 'อัตโนมัติ'), small: L('fits the view', 'ตามที่เห็น') },
-    { v: 'low', b: L('Low land', 'ที่ราบต่ำ'), small: '−1–20 m' },
-    { v: 'plain', b: L('Plains', 'ที่ราบ'), small: '0–200 m' },
-    { v: 'all', b: L('Country', 'ทั้งประเทศ'), small: '0–2,600 m' },
-  ];
-  const pickRange = (v: RangeMode) => { tr.set({ range: v }); renderPanel(); };
-  const rangeSeg = h('div', { class: 'seg full lod' }, ...ranges.map((r) => h('button', {
-    type: 'button', 'aria-pressed': String(s.range === r.v), onclick: () => pickRange(r.v),
-  }, h('b', null, r.b), h('small', null, r.small))));
-  const lo = h('input', { type: 'number', step: 1, value: s.range === 'custom' ? s.min : tr.shown?.lo ?? 0, 'aria-label': L('Lowest height', 'ความสูงต่ำสุด'), style: 'width:80px' });
-  const hi = h('input', { type: 'number', step: 1, value: s.range === 'custom' ? s.max : tr.shown?.hi ?? 20, 'aria-label': L('Highest height', 'ความสูงสูงสุด'), style: 'width:80px' });
-  const applyCustom = () => {
-    const a = +lo.value, b = +hi.value;
-    if (!Number.isFinite(a) || !Number.isFinite(b) || b <= a) return;
-    tr.set({ range: 'custom', min: a, max: b });
-    renderPanel();
-  };
-  const custom = h('details', { class: 'more', open: s.range === 'custom' },
-    h('summary', null, s.range === 'custom' ? L(`My own range: ${fmt(s.min)}–${fmt(s.max)} m`, `ช่วงที่กำหนดเอง: ${fmt(s.min)}–${fmt(s.max)} ม.`) : L('Set my own range', 'กำหนดช่วงเอง')),
-    h('div', { style: 'display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px' },
-      lo, h('span', null, '–'), hi, h('span', null, L('m', 'ม.')),
-      h('button', { class: 'btn small', type: 'button', onclick: applyCustom }, L('Apply', 'ใช้'))));
+  // ---- left map: terrain
+  const waterOn = s.water !== null;
+  const waterChoice = waterOn ? (([1, 2, 5, 10] as const).find((v) => v === s.water) ?? -1) : 0;
+  const left = sec(sideHead('left', L('Left map · Height of the ground', 'แผนที่ซ้าย · ความสูงของพื้นดิน')),
+    field(L('Colours', 'สี'),
+      seg([{ v: 'bands', label: L('Height bands', 'แบ่งช่วงความสูง') }, { v: 'fit', label: L('More detail here', 'ละเอียดตามที่เห็น') }] as const, s.colours, (v) => { tr.set({ colours: v }); redo(); }),
+      h('p', { class: 'help' }, s.colours === 'bands'
+        ? L('Fixed bands from below sea level to mountain tops, the same everywhere. The legend is on the left map.', 'ช่วงสีคงที่ตั้งแต่ต่ำกว่าระดับทะเลถึงยอดเขา เหมือนกันทุกที่ ดูคำอธิบายสีบนแผนที่ซ้าย')
+        : L('Colours stretch over the heights on screen, so small differences show. They change as you move.', 'สีปรับตามความสูงที่เห็นบนจอ จึงเห็นความต่างเล็ก ๆ ได้ และจะเปลี่ยนเมื่อเลื่อนแผนที่'))),
+    field(L('Hill shading', 'เงาภูเขา'),
+      seg([{ v: 0, label: L('Off', 'ปิด') }, { v: 0.6, label: L('Light', 'อ่อน') }, { v: 1.2, label: L('Strong', 'เข้ม') }], s.shade === 0 ? 0 : s.shade < 0.9 ? 0.6 : 1.2, (v) => { tr.set({ shade: v }); redo(); })),
+    field(L('Paint low ground blue', 'ระบายพื้นที่ต่ำเป็นสีน้ำเงิน'),
+      seg([{ v: 0, label: L('Off', 'ปิด') }, { v: 1, label: '≤ 1 m' }, { v: 2, label: '≤ 2 m' }, { v: 5, label: '≤ 5 m' }, { v: 10, label: '≤ 10 m' }], waterChoice, (v) => {
+        if (v) waterLevel = v;
+        tr.set({ water: v ? v : null }); redo();
+      }),
+      waterOn ? (() => {
+        const val = h('span', { class: 'val' }, m(s.water!, 1));
+        const input = h('input', { type: 'range', min: -1, max: 30, step: 0.5, value: s.water!, 'aria-label': L('Height', 'ระดับ') });
+        let tmr = 0;
+        input.addEventListener('input', () => {
+          waterLevel = +input.value; val.textContent = m(waterLevel, 1);
+          clearTimeout(tmr); tmr = window.setTimeout(() => tr.set({ water: waterLevel }), 120);
+        });
+        return h('div', { class: 'field', style: 'margin-top:6px' }, h('label', null, h('span', null, L('Exact height', 'ระดับที่ต้องการ')), val), input);
+      })() : null,
+      h('p', { class: 'help' }, L('Only compares heights: it ignores dikes, pumps and whether water can reach a place. The right map shows a real simulation.', 'เทียบความสูงเท่านั้น ไม่คิดคันกั้นน้ำ เครื่องสูบน้ำ หรือว่าน้ำไปถึงหรือไม่ แผนที่ขวาคือการจำลองจริง'))),
+    statsEl,
+  );
 
-  // ---- land below a water level
-  const on = s.water !== null;
-  const box = h('input', { type: 'checkbox', checked: on });
-  box.addEventListener('change', () => { tr.set({ water: box.checked ? waterLevel : null }); renderPanel(); });
-  const water = h('div', null,
-    h('label', { class: 'check', style: 'display:flex;gap:8px;align-items:center;margin:4px 0' }, box, L('Paint land at or below a height in blue', 'ระบายสีน้ำเงินบนพื้นที่ต่ำกว่าหรือเท่ากับระดับที่เลือก')),
-    on ? slider(L('Height', 'ระดับ'), waterLevel, -1, 30, 0.5, (v) => m(v, 1), (v) => { waterLevel = v; tr.set({ water: v }); }) : null,
-    h('p', { class: 'help' }, L(
-      'This only compares heights. It ignores dikes, pumps, canals and whether water can actually reach a place, so it is not a flood forecast. For a flood in Bangkok, use Simple or Pro mode.',
-      'เป็นการเทียบความสูงเท่านั้น ไม่คิดคันกั้นน้ำ เครื่องสูบน้ำ คลอง หรือว่าน้ำไปถึงจริงหรือไม่ จึงไม่ใช่การพยากรณ์น้ำท่วม หากต้องการจำลองน้ำท่วมในกรุงเทพฯ ให้ใช้โหมดง่ายหรือมืออาชีพ')));
+  // ---- right map: flood simulation
+  const g = ctx.meta.coarse;
+  const shows: { v: Overlay; key: Key }[] = [{ v: 'depth', key: 'ov.depth' }, { v: 'max', key: 'ov.max' }, { v: 'duration', key: 'ov.duration' }, { v: 'district', key: 'ov.district' }];
+  const right = sec(sideHead('right', L('Right map · Flood simulation (Bangkok)', 'แผนที่ขวา · จำลองน้ำท่วม (กรุงเทพฯ)')),
+    field(L('Rain — one click runs the simulation', 'ฝน — คลิกครั้งเดียวเริ่มจำลอง'),
+      quickRainButtons((q, f) => {
+        const sc = state.scenario;
+        const cls = TMD_CLASSES.find((c) => c.id === q.id)!;
+        sc.rain = [{ id: newZoneId(), kind: 'paint', paint: { nx: g.nx, ny: g.ny, lon0: g.lon0, lat1: g.lat1, cell: g.cell, data: fieldGrid(g, f) }, rate: 1, startH: 0, durationH: q.hours, profile: q.profile, color: '#0ea5e9', label: `${pick(cls)} · ${q.totalMm} mm` }];
+        sc.rainPreset = 'custom';
+        sc.durationH = Math.max(6, Math.ceil(q.hours * 3));
+        emit('scenario');
+        ctx.run();
+        redo();
+      })),
+    field(L('Show', 'แสดง'),
+      seg(shows.map((o) => ({ v: o.v, label: t(o.key) })), state.overlay, (v) => { state.overlay = v; emit('overlay'); redo(); })),
+    runEl,
+    h('button', { class: 'btn small', type: 'button', style: 'margin-top:8px', onclick: () => document.querySelector<HTMLButtonElement>('#modeSeg button[data-mode="pro"]')?.click() },
+      L('More rain, drain and pump settings: Pro mode', 'ตั้งค่าฝน ท่อ และเครื่องสูบเพิ่มเติม: โหมดมืออาชีพ')),
+  );
 
-  // ---- quick places
-  const go = (target: { center: [number, number]; zoom: number }) => ctx.maps.sim.goTo(target).catch(() => {});
+  // ---- both maps
+  const go = (center: [number, number], zoom: number) => ctx.maps.goBoth({ center, zoom });
   const places = h('div', { class: 'chips' },
-    h('button', { type: 'button', class: 'chip', onclick: () => ctx.maps.zoomTo('thailand') }, L('All of Thailand', 'ทั้งประเทศ')),
     h('button', { type: 'button', class: 'chip', onclick: () => ctx.maps.zoomTo('bangkok') }, L('Bangkok', 'กรุงเทพฯ')),
-    h('button', { type: 'button', class: 'chip', onclick: () => go({ center: [100.35, 14.6], zoom: 8 }) }, L('Chao Phraya plain', 'ที่ราบเจ้าพระยา')),
-    h('button', { type: 'button', class: 'chip', onclick: () => go({ center: [98.487, 18.588], zoom: 11 }) }, L('Doi Inthanon (highest peak)', 'ดอยอินทนนท์ (ยอดสูงสุด)')),
-    h('button', { type: 'button', class: 'chip', onclick: () => go({ center: [102.6, 15.4], zoom: 7 }) }, L('Khorat Plateau', 'ที่ราบสูงโคราช')),
-    h('button', { type: 'button', class: 'chip', onclick: () => go({ center: [98.95, 8.2], zoom: 8 }) }, L('Andaman coast', 'ชายฝั่งอันดามัน')));
+    h('button', { type: 'button', class: 'chip', onclick: () => ctx.maps.zoomTo('thailand') }, L('All of Thailand', 'ทั้งประเทศ')),
+    h('button', { type: 'button', class: 'chip', onclick: () => go([100.35, 14.6], 8) }, L('Chao Phraya plain', 'ที่ราบเจ้าพระยา')),
+    h('button', { type: 'button', class: 'chip', onclick: () => go([98.487, 18.588], 11) }, L('Doi Inthanon (highest peak)', 'ดอยอินทนนท์ (ยอดสูงสุด)')),
+    h('button', { type: 'button', class: 'chip', onclick: () => go([102.6, 15.4], 7) }, L('Khorat Plateau', 'ที่ราบสูงโคราช')),
+    h('button', { type: 'button', class: 'chip', onclick: () => go([98.95, 8.2], 8) }, L('Andaman coast', 'ชายฝั่งอันดามัน')));
 
   return h('div', null,
-    sec(L('Terrain: height of the ground', 'ภูมิประเทศ: ความสูงของพื้นดิน'),
+    h('p', { class: 'help', style: 'margin:2px 2px 12px' }, L(
+      'Split screen: ground height on the left, the flood simulation on the right. The two maps move together. Click either map for details.',
+      'แบ่งจอ: ความสูงพื้นดินด้านซ้าย การจำลองน้ำท่วมด้านขวา แผนที่ทั้งสองเลื่อนไปพร้อมกัน คลิกแผนที่ใดก็ได้เพื่อดูรายละเอียด')),
+    left,
+    right,
+    sec(L('Both maps · Go to', 'ทั้งสองแผนที่ · ไปที่'), places),
+    h('details', { class: 'more' }, h('summary', null, L('Where the heights come from', 'ที่มาของข้อมูลความสูง')),
       h('p', { class: 'help' }, L(
-        'All of Thailand coloured by height above sea level, with hill shading. Click anywhere on the map to read the height there; pin the card to keep it.',
-        'ทั้งประเทศไทยระบายสีตามความสูงจากระดับทะเล พร้อมเงาภูเขา คลิกที่ใดก็ได้บนแผนที่เพื่ออ่านความสูง และปักหมุดการ์ดไว้ได้')),
-      statsEl),
-    sec(L('Colours', 'สี'), rangeSeg, custom,
-      slider(L('Hill shading', 'เงาภูเขา'), s.shade, 0, 2, 0.1, (v) => (v === 0 ? L('off', 'ปิด') : `×${v.toFixed(1)}`), (v) => tr.set({ shade: v }))),
-    sec(L('Low ground', 'พื้นที่ต่ำ'), water),
-    sec(L('Go to', 'ไปที่'), places),
-    sec(L('Where the heights come from', 'ที่มาของข้อมูลความสูง'),
-      h('p', { class: 'help' }, L(
-        'Terrain Tiles on AWS (made by Mapzen), which blend open elevation data. In Thailand that is mainly the SRTM radar survey flown in February 2000 (about 30–90 m detail), with the sea floor from global bathymetry.',
-        'Terrain Tiles บน AWS (จัดทำโดย Mapzen) ซึ่งรวมข้อมูลความสูงแบบเปิดหลายชุด สำหรับประเทศไทยส่วนใหญ่มาจากการสำรวจด้วยเรดาร์ SRTM เมื่อกุมภาพันธ์ 2543 (ละเอียดราว 30–90 ม.) และความลึกท้องทะเลจากข้อมูลระดับโลก')),
-      h('p', { class: 'help' }, L(
-        'The radar measured the top of whatever it saw, so forests and buildings add several metres. On flat land such as the Chao Phraya plain that error is as large as the real differences in height, so read single numbers there with care. Engine mode shows the ground the Bangkok flood model itself uses.',
-        'เรดาร์วัดความสูงของสิ่งที่อยู่ด้านบนสุด ป่าและอาคารจึงทำให้ค่าสูงขึ้นหลายเมตร ในที่ราบอย่างลุ่มเจ้าพระยาความคลาดเคลื่อนนี้ใกล้เคียงกับความต่างของความสูงจริง จึงควรอ่านค่าเดี่ยว ๆ อย่างระมัดระวัง โหมดเบื้องหลังแสดงพื้นดินที่แบบจำลองน้ำท่วมกรุงเทพฯ ใช้')),
-      h('p', { class: 'note' }, L('SRTM and GMTED2010 terrain data courtesy of the U.S. Geological Survey · Mapzen', 'ข้อมูล SRTM และ GMTED2010 โดย U.S. Geological Survey · Mapzen'))),
+        'Esri World Elevation (Terrain 3D), compiled from several national and global sources and served as map tiles. On flat land such as the Chao Phraya plain the heights can be a few metres off, which is as large as the real differences, so read single numbers there with care. Engine mode shows the ground the Bangkok flood model itself uses.',
+        'Esri World Elevation (Terrain 3D) รวบรวมจากแหล่งข้อมูลระดับประเทศและระดับโลกหลายแหล่ง ในที่ราบอย่างลุ่มเจ้าพระยาความสูงอาจคลาดเคลื่อนได้หลายเมตร ซึ่งใกล้เคียงกับความต่างจริง จึงควรอ่านค่าเดี่ยว ๆ อย่างระมัดระวัง โหมดเบื้องหลังแสดงพื้นดินที่แบบจำลองน้ำท่วมกรุงเทพฯ ใช้'))),
   );
 }

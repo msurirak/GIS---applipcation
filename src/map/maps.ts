@@ -45,6 +45,8 @@ interface ClickEvent { mapPoint?: Point | null; x: number; y: number; native?: {
 export interface PumpRoute { station: [number, number]; to: [number, number] | null; toText: string; fromText: string }
 
 export interface MapHit {
+  /** 'left' when the click was on the left map (Terrain mode) */
+  side?: 'left';
   lon: number;
   lat: number;
   district: number | null;
@@ -149,7 +151,6 @@ export class Maps {
       layers: [L.flood2011, this.swipeSeverity, this.flood, L.districtsFill, L.canals, L.districts, L.levelBox, this.swipeRoads, L.zones, L.selection, L.subdistrict, L.risk, L.links, L.route, L.infra, L.sketch],
     });
     this.sim = new MapView({ container: simEl, map: simMap, ...common() });
-    this.terrain = new TerrainLayer(this.sim);
     this.extra = new ExtraLayers(this.sim, this.meta, {
       districtPolys: this.districtPolys,
       districtAt: (lon, lat) => this.districtAt(lon, lat),
@@ -165,12 +166,15 @@ export class Maps {
     R.roads = new GraphicsLayer({ title: 'roads' });
     const realMap = new ArcMap({ basemap: basemap(state.theme), layers: [R.severity, R.canals, R.districts, R.roads] });
     this.real = new MapView({ container: realEl, map: realMap, ...common() });
+    // Terrain mode shows the height of the ground on the left map
+    this.terrain = new TerrainLayer(this.real);
 
     this.styleDistricts();
     this.syncViews();
     this.loadCanals().catch(() => { /* flow layers stay off */ });
     this.setupSketch();
     this.sim.on('click', (e) => this.handleClick(e));
+    this.real.on('click', (e) => this.handleRealClick(e));
     this.sim.on('pointer-move', (e) => this.handleHover(e));
     // the real-event map may be hidden (zero size) and only becomes ready once shown
     await this.sim.when();
@@ -576,8 +580,8 @@ export class Maps {
       this.swipeSeverity.visible = false;
       this.swipeRoads.visible = false;
       // the widget hides trailing layers on one side; make sure they show everywhere again
-      this.flood.visible = !state.terrain;
-      (this.layers.districtsFill as GraphicsLayer).visible = !state.terrain;
+      this.flood.visible = true;
+      (this.layers.districtsFill as GraphicsLayer).visible = true;
     }
   }
   swipePosition = 50;
@@ -656,12 +660,23 @@ export class Maps {
     return null;
   }
 
-  /** Terrain mode hides the simulated water and shows the height of the ground instead. */
+  /** Terrain mode: the left map shows the height of the ground instead of the real event. */
   setTerrainMode(on: boolean) {
     this.terrain.setOn(on);
-    this.flood.visible = !on;
-    (this.layers.districtsFill as GraphicsLayer).visible = !on;
+    (this.realLayers.severity as GraphicsLayer).visible = !on;
+    (this.realLayers.roads as GraphicsLayer).visible = !on;
     this.setLayers();
+  }
+
+  /** Move both maps (the left one follows the right one). */
+  goBoth(target: Parameters<MapView['goTo']>[0]) {
+    this.sim.goTo(target).then(() => this.syncFromSim()).catch(() => {});
+  }
+
+  private handleRealClick(e: ClickEvent) {
+    if (!state.terrain || !e.mapPoint) return;
+    const lon = e.mapPoint.longitude ?? 0, lat = e.mapPoint.latitude ?? 0;
+    this.clickHandler?.({ side: 'left', lon, lat, district: this.districtAt(lon, lat), screen: { x: e.x, y: e.y }, pin: !!e.native?.shiftKey });
   }
 
   /** Bangkok (the simulated area) or the whole of Thailand. */

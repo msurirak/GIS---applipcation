@@ -1,252 +1,284 @@
-// Terrain mode: the ground of all of Thailand coloured by height above sea level, with hill shading.
-// Heights come from the open AWS Terrain Tiles (Mapzen "terrarium" PNGs: SRTM, GMTED2010 and others,
-// about 30 m in Thailand). Tiles for the view are decoded in the browser, coloured, and shown as one
-// picture on the map, redrawn whenever the map stops moving or a setting changes.
-import MapView from '@arcgis/core/views/MapView.js';
-import MediaLayer from '@arcgis/core/layers/MediaLayer.js';
+// Terrain: the ground of all of Thailand coloured by height above sea level, with hill shading.
+// Heights come from Esri's World Elevation (Terrain 3D) tiles, which are served from a fast CDN.
+// Each map tile is coloured on its own as it arrives, so the map fills in piece by piece and keeps
+// the previous picture while moving, like any basemap.
+import BaseTileLayer from '@arcgis/core/layers/BaseTileLayer.js';
+import ElevationLayer from '@arcgis/core/layers/ElevationLayer.js';
 import WebTileLayer from '@arcgis/core/layers/WebTileLayer.js';
-import ImageElement from '@arcgis/core/layers/support/ImageElement.js';
-import ExtentAndRotationGeoreference from '@arcgis/core/layers/support/ExtentAndRotationGeoreference.js';
-import Extent from '@arcgis/core/geometry/Extent.js';
+import Point from '@arcgis/core/geometry/Point.js';
+import type MapView from '@arcgis/core/views/MapView.js';
 import * as reactiveUtils from '@arcgis/core/core/reactiveUtils.js';
 
-export const TERRAIN_SOURCE = 'AWS Terrain Tiles (Mapzen; SRTM, GMTED2010, ETOPO1)';
-const URL_OF = (z: number, x: number, y: number) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
-const R = 6378137;
-const HALF = Math.PI * R; // half the width of the Web Mercator world, metres
-const MAX_TILES = 72;
-const MAX_Z = 13; // finest tiles used for the picture (about 19 m per pixel at the equator)
-const QUERY_Z = 14; // finest tiles used for a clicked height
+export const TERRAIN_URL = 'https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer';
+export const TERRAIN_SOURCE = 'Esri World Elevation (Terrain 3D)';
+const MAX_LEVEL = 16; // finest elevation tiles; closer views enlarge these
+const NODATA = -32767;
 const SEA = -2; // below this the tiles are sea floor
+const R = 6378137;
+const HALF = Math.PI * R;
+const CACHE = 160; // elevation tiles kept in memory
 
-export type RangeMode = 'auto' | 'low' | 'plain' | 'all' | 'custom';
-export interface TerrainSettings { range: RangeMode; min: number; max: number; shade: number; water: number | null }
-export const RANGES: Record<Exclude<RangeMode, 'auto' | 'custom'>, [number, number]> = { low: [-1, 20], plain: [0, 200], all: [0, 2600] };
+export type ColourMode = 'bands' | 'fit';
+export interface TerrainSettings { colours: ColourMode; shade: number; water: number | null }
 
-/** Height colours from low to high (position 0..1, rgb). */
-export const TERRAIN_STOPS: [number, number, number, number][] = [
-  [0, 24, 94, 64], [0.12, 46, 139, 74], [0.3, 120, 178, 92], [0.48, 214, 214, 128],
-  [0.64, 222, 177, 104], [0.8, 168, 112, 72], [0.92, 128, 98, 92], [1, 246, 244, 240],
+/** Height bands: lower edges (m) and colours. The first band is land just below sea level. */
+export const BREAKS = [0, 2, 5, 10, 20, 50, 100, 200, 400, 700, 1000, 1500, 2000];
+export const BAND_COLORS: [number, number, number][] = [
+  [20, 112, 104], [36, 146, 98], [88, 178, 92], [150, 204, 104], [204, 226, 128], [245, 237, 160], [246, 214, 138],
+  [237, 185, 108], [217, 151, 86], [191, 119, 70], [160, 96, 62], [126, 86, 74], [162, 142, 136], [242, 238, 234],
+];
+/** Smooth colours used when they are stretched over the heights on screen. */
+const STOPS: [number, number, number, number][] = [
+  [0, 20, 112, 104], [0.12, 46, 150, 96], [0.3, 140, 200, 100], [0.48, 238, 234, 150],
+  [0.64, 240, 190, 110], [0.8, 186, 116, 70], [0.92, 128, 92, 80], [1, 246, 244, 240],
 ];
 const WATER: [number, number, number] = [37, 99, 235];
+export const rgb = (c: number[]) => `rgb(${c[0]},${c[1]},${c[2]})`;
+export const rampCss = () => `linear-gradient(90deg, ${STOPS.map(([t, r, g, b]) => `rgb(${r},${g},${b}) ${t * 100}%`).join(', ')})`;
+export const seaCss = 'rgb(150,200,236)';
 
-function ramp(t: number): [number, number, number] {
-  if (t <= 0) return [TERRAIN_STOPS[0][1], TERRAIN_STOPS[0][2], TERRAIN_STOPS[0][3]];
-  for (let k = 1; k < TERRAIN_STOPS.length; k++) {
-    const b = TERRAIN_STOPS[k];
+function ramp(t: number, out: number[]) {
+  if (t <= 0) { out[0] = STOPS[0][1]; out[1] = STOPS[0][2]; out[2] = STOPS[0][3]; return; }
+  for (let k = 1; k < STOPS.length; k++) {
+    const b = STOPS[k];
     if (t <= b[0]) {
-      const a = TERRAIN_STOPS[k - 1], f = (t - a[0]) / (b[0] - a[0]);
-      return [a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, a[3] + (b[3] - a[3]) * f];
+      const a = STOPS[k - 1], f = (t - a[0]) / (b[0] - a[0]);
+      out[0] = a[1] + (b[1] - a[1]) * f; out[1] = a[2] + (b[2] - a[2]) * f; out[2] = a[3] + (b[3] - a[3]) * f;
+      return;
     }
   }
-  const l = TERRAIN_STOPS[TERRAIN_STOPS.length - 1];
-  return [l[1], l[2], l[3]];
+  const l = STOPS[STOPS.length - 1];
+  out[0] = l[1]; out[1] = l[2]; out[2] = l[3];
 }
-export const rampCss = () => `linear-gradient(90deg, ${TERRAIN_STOPS.map(([t, r, g, b]) => `rgb(${r},${g},${b}) ${t * 100}%`).join(', ')})`;
+function band(h: number) {
+  let k = 0;
+  while (k < BREAKS.length && h >= BREAKS[k]) k++;
+  return BAND_COLORS[k];
+}
 
 const lonToX = (lon: number, z: number) => ((lon + 180) / 360) * 2 ** z;
 const latToY = (lat: number, z: number) => { const s = Math.sin((lat * Math.PI) / 180); return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * 2 ** z; };
+const yToLat = (y: number, z: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / 2 ** z))) * 180) / Math.PI;
+
+interface Grid { v: Float32Array; w: number; h: number; vertex: boolean }
+
+function loadSettings(): TerrainSettings {
+  const d: TerrainSettings = { colours: 'bands', shade: 1, water: null };
+  try { return { ...d, ...JSON.parse(localStorage.getItem('bfs.terrain') || '{}') }; } catch { return d; }
+}
 
 export class TerrainLayer {
-  readonly layer = new MediaLayer({ source: [], title: 'terrain', visible: false });
-  /** place names and borders drawn over the heights */
+  readonly elevation = new ElevationLayer({ url: TERRAIN_URL });
+  readonly layer: BaseTileLayer;
+  /** place names drawn over the heights */
   readonly labels = new WebTileLayer({
     urlTemplate: 'https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{level}/{row}/{col}',
     copyright: 'Esri, HERE, Garmin', title: 'terrain labels', visible: false,
   });
-  settings: TerrainSettings = { range: 'auto', min: 0, max: 20, shade: 1, water: null };
-  /** Heights on screen and the colour range used, after each picture. */
-  shown: { min: number; max: number; lo: number; hi: number; z: number } | null = null;
+  settings = loadSettings();
+  /** Heights on screen; lo/hi is the colour range when colours fit the view. */
+  shown: { min: number; max: number; lo: number; hi: number } | null = null;
   onDrawn: (() => void) | null = null;
-  onError: ((msg: string) => void) | null = null;
-  private tiles = new Map<string, Promise<Float32Array | null>>();
-  private busy = false;
-  private again = false;
+  private grids = new Map<string, Promise<Grid | null>>();
   private on = false;
+  private fit = { lo: 0, hi: 20 };
+  private statsSeq = 0;
 
   constructor(private view: MapView) {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    const self = this;
+    const Tiles = (BaseTileLayer as unknown as { createSubclass(def: object): new (p?: object) => BaseTileLayer }).createSubclass({
+      fetchTile(level: number, row: number, col: number) { return self.drawTile(level, row, col); },
+    });
+    this.layer = new Tiles({ title: 'terrain', visible: false });
     view.map!.add(this.layer, 0);
     view.map!.add(this.labels);
-    reactiveUtils.when(() => view.stationary, () => { if (this.on) this.refresh(); });
+    reactiveUtils.when(() => view.stationary, () => { if (this.on) this.updateStats(); });
   }
 
   setOn(on: boolean) {
     this.on = on;
     this.layer.visible = on;
     this.labels.visible = on;
-    if (on) this.refresh();
+    if (on) this.view.when(() => this.updateStats());
   }
 
   set(s: Partial<TerrainSettings>) {
     Object.assign(this.settings, s);
-    if (this.on) this.refresh();
+    try { localStorage.setItem('bfs.terrain', JSON.stringify(this.settings)); } catch { /* storage unavailable */ }
+    this.layer.refresh();
+    this.onDrawn?.();
   }
 
-  /** Height (m above mean sea level) at a point, from the finest tiles. */
+  // ---------------------------------------------------------------- elevation tiles
+  private grid(level: number, row: number, col: number): Promise<Grid | null> {
+    const n = 2 ** level;
+    if (row < 0 || row >= n) return Promise.resolve(null);
+    col = ((col % n) + n) % n;
+    const key = `${level}/${row}/${col}`;
+    let p = this.grids.get(key);
+    if (p) { this.grids.delete(key); this.grids.set(key, p); return p; } // most recently used last
+    p = this.elevation.fetchTile(level, row, col, { noDataValue: NODATA }).then((t) => {
+      const v = Float32Array.from(t.values as ArrayLike<number>);
+      for (let i = 0; i < v.length; i++) if (v[i] <= NODATA + 1) v[i] = NaN;
+      return { v, w: t.width, h: t.height, vertex: t.width % 2 === 1 };
+    }, () => null);
+    this.grids.set(key, p);
+    p.then((g) => { if (!g) this.grids.delete(key); });
+    while (this.grids.size > CACHE) this.grids.delete(this.grids.keys().next().value!);
+    return p;
+  }
+
+  /** Height at a position inside a tile (u, v from 0 to 1), smoothly between grid points. */
+  private static at(g: Grid, u: number, v: number) {
+    let x = g.vertex ? u * (g.w - 1) : u * g.w - 0.5;
+    let y = g.vertex ? v * (g.h - 1) : v * g.h - 0.5;
+    x = Math.max(0, Math.min(g.w - 1.0001, x)); y = Math.max(0, Math.min(g.h - 1.0001, y));
+    const x0 = x | 0, y0 = y | 0, dx = x - x0, dy = y - y0, i = y0 * g.w + x0;
+    const a = g.v[i], b = g.v[i + 1], c = g.v[i + g.w], d = g.v[i + g.w + 1];
+    const s = a * (1 - dx) * (1 - dy) + b * dx * (1 - dy) + c * (1 - dx) * dy + d * dx * dy;
+    if (s === s) return s;
+    // a missing neighbour: use the nearest point that has a value
+    const near = dx < 0.5 ? (dy < 0.5 ? a : c) : (dy < 0.5 ? b : d);
+    return near === near ? near : [a, b, c, d].find((q) => q === q) ?? NaN;
+  }
+
+  // ---------------------------------------------------------------- drawing one map tile
+  private async drawTile(level: number, row: number, col: number): Promise<HTMLCanvasElement> {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 256;
+    const src = Math.min(level, MAX_LEVEL), d = level - src;
+    const pr = row >> d, pc = col >> d, oy = row - (pr << d), ox = col - (pc << d), sc = 1 / (1 << d);
+    const g = await this.grid(src, pr, pc);
+    if (!g) return canvas;
+    const s = this.settings;
+    const fitMode = s.colours === 'fit';
+    const lo = this.fit.lo, span = Math.max(1, this.fit.hi - this.fit.lo);
+    const k = s.shade, water = s.water;
+    // ground size of one picture pixel, for slopes
+    const lat = yToLat(row + 0.5, level);
+    const px = ((2 * HALF) / 2 ** level / 256) * Math.cos((lat * Math.PI) / 180);
+    const ex = k * Math.max(1.2, Math.min(3, 3 - (level - 8) * 0.3)); // shading is exaggerated so gentle slopes still show
+    const smooth = level >= 12; // close up, average a little so radar speckle does not dominate
+    const Lx = -0.5, Ly = 0.5, Lz = Math.SQRT1_2; // light from the north-west, 45° up
+    // positions of pixel centres and pixel edges inside the source tile
+    const uc = new Float64Array(256), ue = new Float64Array(257);
+    const vc = new Float64Array(256), ve = new Float64Array(257);
+    for (let i = 0; i < 257; i++) {
+      ue[i] = (ox + i / 256) * sc; ve[i] = (oy + i / 256) * sc;
+      if (i < 256) { uc[i] = (ox + (i + 0.5) / 256) * sc; vc[i] = (oy + (i + 0.5) / 256) * sc; }
+    }
+    const img = new ImageData(256, 256);
+    const out = img.data;
+    const c = [0, 0, 0];
+    const at = TerrainLayer.at;
+    for (let y = 0; y < 256; y++) {
+      for (let x = 0; x < 256; x++) {
+        const e = at(g, uc[x], vc[y]);
+        if (e !== e) continue;
+        const o = (y * 256 + x) * 4;
+        const eL = at(g, ue[x], vc[y]), eR = at(g, ue[x + 1], vc[y]), eT = at(g, uc[x], ve[y]), eB = at(g, uc[x], ve[y + 1]);
+        const h = smooth ? (2 * e + eL + eR + eT + eB) / 6 : e;
+        if (h <= SEA) {
+          const dd = Math.min(1, -h / 120);
+          c[0] = 168 - 110 * dd; c[1] = 212 - 100 * dd; c[2] = 240 - 70 * dd;
+        } else if (fitMode) ramp((h - lo) / span, c);
+        else { const b = band(h); c[0] = b[0]; c[1] = b[1]; c[2] = b[2]; }
+        if (k > 0 && h > SEA) {
+          const dzdx = ((eR - eL) / px) * ex, dzdy = ((eT - eB) / px) * ex; // east and north
+          const n = Math.hypot(dzdx, dzdy, 1);
+          const sh = Math.max(0, (-dzdx * Lx - dzdy * Ly + Lz) / n) / Lz; // 1 on flat ground
+          const f = Math.max(0.3, Math.min(1.3, 1 + 0.65 * (sh - 1)));
+          c[0] *= f; c[1] *= f; c[2] *= f;
+        }
+        if (water !== null && h > SEA && h <= water) { c[0] = c[0] * 0.25 + WATER[0] * 0.75; c[1] = c[1] * 0.25 + WATER[1] * 0.75; c[2] = c[2] * 0.25 + WATER[2] * 0.75; }
+        out[o] = c[0]; out[o + 1] = c[1]; out[o + 2] = c[2]; out[o + 3] = 255;
+      }
+    }
+    canvas.getContext('2d')!.putImageData(img, 0, 0);
+    return canvas;
+  }
+
+  // ---------------------------------------------------------------- heights on screen
+  private async updateStats() {
+    const v = this.view, ext = v.extent;
+    if (!ext || !v.width) return;
+    const seq = ++this.statsSeq;
+    let z = Math.max(0, Math.min(MAX_LEVEL, Math.round(v.zoom) - 1));
+    let x0 = 0, x1 = 0, y0 = 0, y1 = 0;
+    const toTiles = () => {
+      const tw = (2 * HALF) / 2 ** z;
+      x0 = Math.floor((ext.xmin + HALF) / tw); x1 = Math.floor((ext.xmax + HALF) / tw);
+      y0 = Math.max(0, Math.floor((HALF - ext.ymax) / tw)); y1 = Math.min(2 ** z - 1, Math.floor((HALF - ext.ymin) / tw));
+    };
+    toTiles();
+    while ((x1 - x0 + 1) * (y1 - y0 + 1) > 12 && z > 0) { z--; toTiles(); }
+    const tw = (2 * HALF) / 2 ** z;
+    const sample: number[] = [];
+    let min = Infinity, max = -Infinity;
+    for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) {
+      const g = await this.grid(z, ty, tx);
+      if (seq !== this.statsSeq) return;
+      if (!g) continue;
+      for (let j = 2; j < 256; j += 4) for (let i = 2; i < 256; i += 4) {
+        const mx = -HALF + (tx + i / 256) * tw, my = HALF - (ty + j / 256) * tw;
+        if (mx < ext.xmin || mx > ext.xmax || my < ext.ymin || my > ext.ymax) continue;
+        const h = TerrainLayer.at(g, i / 256, j / 256);
+        if (!(h > SEA)) continue;
+        sample.push(h);
+        if (h < min) min = h;
+        if (h > max) max = h;
+      }
+    }
+    sample.sort((a, b) => a - b);
+    let lo = sample.length ? sample[Math.floor(sample.length * 0.02)] : 0;
+    let hi = sample.length ? sample[Math.floor(sample.length * 0.98)] : 20;
+    if (hi - lo < 4) { const m = (hi + lo) / 2; lo = m - 2; hi = m + 2; }
+    lo = Math.floor(lo); hi = Math.ceil(hi);
+    const moved = Math.abs(lo - this.fit.lo) + Math.abs(hi - this.fit.hi) > Math.max(1, (hi - lo) * 0.06);
+    if (moved) this.fit = { lo, hi };
+    this.shown = { min, max, lo: this.fit.lo, hi: this.fit.hi };
+    if (moved && this.settings.colours === 'fit') this.layer.refresh();
+    this.onDrawn?.();
+  }
+
+  // ---------------------------------------------------------------- reading heights
+  /** Height (m above sea level) at a point. */
   async heightAt(lon: number, lat: number): Promise<number | null> {
-    const fx = lonToX(lon, QUERY_Z), fy = latToY(lat, QUERY_Z);
-    const tx = Math.floor(fx), ty = Math.floor(fy);
-    const t = await this.tile(QUERY_Z, tx, ty);
-    if (!t) return null;
-    const px = Math.min(254.999, Math.max(0, (fx - tx) * 256 - 0.5)), py = Math.min(254.999, Math.max(0, (fy - ty) * 256 - 0.5));
-    const x0 = Math.floor(px), y0 = Math.floor(py), dx = px - x0, dy = py - y0;
-    const e = (x: number, y: number) => t[y * 256 + x];
-    return e(x0, y0) * (1 - dx) * (1 - dy) + e(x0 + 1, y0) * dx * (1 - dy) + e(x0, y0 + 1) * (1 - dx) * dy + e(x0 + 1, y0 + 1) * dx * dy;
+    try {
+      const r = await this.elevation.queryElevation(new Point({ longitude: lon, latitude: lat }), { demResolution: 'finest-contiguous', noDataValue: NODATA });
+      const z = (r.geometry as Point).z;
+      if (typeof z === 'number' && z > NODATA + 1) return z;
+    } catch { /* fall back to the tiles */ }
+    const z = 15, fx = lonToX(lon, z), fy = latToY(lat, z);
+    const g = await this.grid(z, Math.floor(fy), Math.floor(fx));
+    if (!g) return null;
+    const h = TerrainLayer.at(g, fx - Math.floor(fx), fy - Math.floor(fy));
+    return h === h ? h : null;
   }
 
-  /** Lowest and highest ground within `km` of a point (from the picture's tile level). */
+  /** Lowest and highest ground within `km` of a point. */
   async rangeAround(lon: number, lat: number, km: number): Promise<{ min: number; max: number } | null> {
-    const z = 12;
+    const z = 13;
     const dLat = km / 110.57, dLon = km / (111.32 * Math.cos((lat * Math.PI) / 180));
     const x0 = lonToX(lon - dLon, z), x1 = lonToX(lon + dLon, z), y0 = latToY(lat + dLat, z), y1 = latToY(lat - dLat, z);
     let min = Infinity, max = -Infinity;
     for (let ty = Math.floor(y0); ty <= Math.floor(y1); ty++) for (let tx = Math.floor(x0); tx <= Math.floor(x1); tx++) {
-      const t = await this.tile(z, tx, ty);
-      if (!t) continue;
-      for (let py = 0; py < 256; py += 2) {
-        const fy = ty + (py + 0.5) / 256;
+      const g = await this.grid(z, ty, tx);
+      if (!g) continue;
+      for (let j = 1; j < 256; j += 2) {
+        const fy = ty + j / 256;
         if (fy < y0 || fy > y1) continue;
-        for (let px = 0; px < 256; px += 2) {
-          const fx = tx + (px + 0.5) / 256;
+        for (let i = 1; i < 256; i += 2) {
+          const fx = tx + i / 256;
           if (fx < x0 || fx > x1) continue;
-          const v = t[py * 256 + px];
-          if (v <= SEA) continue;
-          if (v < min) min = v;
-          if (v > max) max = v;
+          const h = TerrainLayer.at(g, i / 256, j / 256);
+          if (!(h > SEA)) continue;
+          if (h < min) min = h;
+          if (h > max) max = h;
         }
       }
     }
     return min <= max ? { min, max } : null;
-  }
-
-  // ---------------------------------------------------------------- tiles
-  private tile(z: number, x: number, y: number): Promise<Float32Array | null> {
-    const n = 2 ** z;
-    if (y < 0 || y >= n) return Promise.resolve(null);
-    x = ((x % n) + n) % n;
-    const key = `${z}/${x}/${y}`;
-    let p = this.tiles.get(key);
-    if (!p) {
-      p = (async () => {
-        const r = await fetch(URL_OF(z, x, y));
-        if (!r.ok) return null;
-        const bmp = await createImageBitmap(await r.blob());
-        const c = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(256, 256) : Object.assign(document.createElement('canvas'), { width: 256, height: 256 });
-        const g = c.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
-        g.drawImage(bmp, 0, 0);
-        const d = g.getImageData(0, 0, 256, 256).data;
-        const out = new Float32Array(256 * 256);
-        for (let i = 0, j = 0; j < out.length; i += 4, j++) out[j] = d[i] * 256 + d[i + 1] + d[i + 2] / 256 - 32768;
-        return out;
-      })().catch(() => null);
-      this.tiles.set(key, p);
-      if (this.tiles.size > 600) this.tiles.delete(this.tiles.keys().next().value!);
-      p.then((v) => { if (!v) this.tiles.delete(key); });
-    }
-    return p;
-  }
-
-  // ---------------------------------------------------------------- drawing
-  private async refresh() {
-    if (this.busy) { this.again = true; return; }
-    this.busy = true;
-    try {
-      do { this.again = false; await this.draw(); } while (this.again && this.on);
-    } catch (e) {
-      this.onError?.(String((e as Error)?.message || e));
-    } finally { this.busy = false; }
-  }
-
-  private async draw() {
-    const v = this.view, ext = v.extent;
-    if (!ext || !v.width) return;
-    // tile level: about one tile pixel per screen pixel, fewer tiles when the view is large
-    let z = Math.max(3, Math.min(MAX_Z, Math.round(v.zoom)));
-    let x0 = 0, x1 = 0, y0 = 0, y1 = 0;
-    const toTiles = () => {
-      const n = 2 ** z, w = (2 * HALF) / n;
-      x0 = Math.floor((ext.xmin + HALF) / w); x1 = Math.floor((ext.xmax + HALF) / w);
-      y0 = Math.max(0, Math.floor((HALF - ext.ymax) / w)); y1 = Math.min(n - 1, Math.floor((HALF - ext.ymin) / w));
-    };
-    toTiles();
-    while ((x1 - x0 + 1) * (y1 - y0 + 1) > MAX_TILES && z > 3) { z--; toTiles(); }
-    const nx = x1 - x0 + 1, ny = y1 - y0 + 1, W = nx * 256, H = ny * 256;
-    const list: Promise<Float32Array | null>[] = [];
-    for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) list.push(this.tile(z, tx, ty));
-    const tiles = await Promise.all(list);
-    if (!this.on) return;
-    if (tiles.every((t) => !t)) throw new Error('height tiles did not load');
-    const e = new Float32Array(W * H).fill(NaN);
-    tiles.forEach((t, k) => {
-      if (!t) return;
-      const ox = (k % nx) * 256, oy = Math.floor(k / nx) * 256;
-      for (let y = 0; y < 256; y++) e.set(t.subarray(y * 256, y * 256 + 256), (oy + y) * W + ox);
-    });
-
-    // heights in view (for the legend and the automatic range)
-    const tw = (2 * HALF) / 2 ** z / 256; // metres per picture pixel (Web Mercator)
-    const left = -HALF + x0 * 256 * tw, top = HALF - y0 * 256 * tw;
-    const vx0 = Math.max(0, Math.floor((ext.xmin - left) / tw)), vx1 = Math.min(W - 1, Math.ceil((ext.xmax - left) / tw));
-    const vy0 = Math.max(0, Math.floor((top - ext.ymax) / tw)), vy1 = Math.min(H - 1, Math.ceil((top - ext.ymin) / tw));
-    const sample: number[] = [];
-    const step = Math.max(1, Math.floor(Math.sqrt(((vx1 - vx0) * (vy1 - vy0)) / 40000)));
-    let vmin = Infinity, vmax = -Infinity;
-    for (let y = vy0; y <= vy1; y += step) for (let x = vx0; x <= vx1; x += step) {
-      const h = e[y * W + x];
-      if (!(h > SEA)) continue;
-      sample.push(h);
-      if (h < vmin) vmin = h;
-      if (h > vmax) vmax = h;
-    }
-    sample.sort((a, b) => a - b);
-    const s = this.settings;
-    let lo: number, hi: number;
-    if (s.range === 'auto') {
-      lo = sample.length ? sample[Math.floor(sample.length * 0.02)] : 0;
-      hi = sample.length ? sample[Math.floor(sample.length * 0.98)] : 10;
-      if (hi - lo < 4) { const m = (hi + lo) / 2; lo = m - 2; hi = m + 2; }
-      lo = Math.floor(lo); hi = Math.ceil(hi);
-    } else if (s.range === 'custom') { lo = s.min; hi = Math.max(s.min + 1, s.max); }
-    else [lo, hi] = RANGES[s.range];
-
-    // colour and shade
-    const midLat = (Math.atan(Math.sinh((top - (H * tw) / 2) / R)) * 180) / Math.PI;
-    const ground = tw * Math.cos((midLat * Math.PI) / 180); // metres on the ground per pixel
-    const img = new ImageData(W, H);
-    const px = img.data;
-    const span = hi - lo, k = s.shade;
-    const Lx = -0.5, Ly = 0.5, Lz = Math.SQRT1_2; // light from the north-west, 45° up
-    const water = s.water;
-    for (let y = 0; y < H; y++) {
-      for (let x = 0; x < W; x++) {
-        const i = y * W + x, h = e[i];
-        if (h !== h) continue;
-        const o = i * 4;
-        let c: [number, number, number];
-        if (h <= SEA) { const d = Math.min(1, -h / 60); c = [150 - 110 * d, 196 - 96 * d, 232 - 72 * d]; }
-        else c = ramp((h - lo) / span);
-        if (k > 0 && h > SEA) {
-          const hl = e[i - (x > 0 ? 1 : 0)], hr = e[i + (x < W - 1 ? 1 : 0)], hu = e[i - (y > 0 ? W : 0)], hd = e[i + (y < H - 1 ? W : 0)];
-          const ex = 3 * k; // shading is exaggerated so gentle slopes still show
-          const dzdx = (((hr === hr ? hr : h) - (hl === hl ? hl : h)) / (2 * ground)) * ex;
-          const dzdy = (((hu === hu ? hu : h) - (hd === hd ? hd : h)) / (2 * ground)) * ex; // northward
-          const n = Math.hypot(dzdx, dzdy, 1);
-          const sh = Math.max(0, (-dzdx * Lx - dzdy * Ly + Lz) / n) / Lz; // 1 on flat ground
-          const f = Math.max(0.35, Math.min(1.35, 1 + 0.6 * (sh - 1)));
-          c = [c[0] * f, c[1] * f, c[2] * f];
-        }
-        if (water !== null && h > SEA && h <= water) c = [c[0] * 0.3 + WATER[0] * 0.7, c[1] * 0.3 + WATER[1] * 0.7, c[2] * 0.3 + WATER[2] * 0.7];
-        px[o] = c[0]; px[o + 1] = c[1]; px[o + 2] = c[2]; px[o + 3] = 235;
-      }
-    }
-    const canvas = document.createElement('canvas');
-    canvas.width = W; canvas.height = H;
-    canvas.getContext('2d')!.putImageData(img, 0, 0);
-    const extent = new Extent({ xmin: left, xmax: left + W * tw, ymin: top - H * tw, ymax: top, spatialReference: { wkid: 102100 } });
-    const el = new ImageElement({ image: canvas, georeference: new ExtentAndRotationGeoreference({ extent }) });
-    const els = this.layer.source && 'elements' in this.layer.source ? this.layer.source.elements : null;
-    if (els) { if (els.length) els.splice(0, els.length, el); else els.add(el); }
-    this.shown = { min: vmin, max: vmax, lo, hi, z };
-    this.onDrawn?.();
   }
 }
