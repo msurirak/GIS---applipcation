@@ -84,8 +84,11 @@ export function renderTerrainLegend() {
   let body: Node[];
   if (tr.settings.colours === 'bands') {
     const labels = BAND_COLORS.map((_, i) => (i === 0 ? Lx('below 0', 'ต่ำกว่า 0') : i === BAND_COLORS.length - 1 ? Lx(`over ${k(BREAKS[i - 1])}`, `เกิน ${k(BREAKS[i - 1])}`) : `${k(BREAKS[i - 1])}–${k(BREAKS[i])}`));
-    // highest at the top, like a mountain
-    body = [h('div', { class: 'bands' }, ...BAND_COLORS.map((c, i) => h('div', { class: 'row' }, sw(rgb(c)), labels[i])).reverse())];
+    // only the bands on screen, highest at the top like a mountain
+    const lo = s && Number.isFinite(s.min) ? s.min : -Infinity, hi = s && Number.isFinite(s.max) ? s.max : Infinity;
+    const rows = BAND_COLORS.map((c, i) => ({ c, i, from: i === 0 ? -Infinity : BREAKS[i - 1], to: i < BREAKS.length ? BREAKS[i] : Infinity }))
+      .filter((b) => b.to > lo && b.from <= hi);
+    body = [h('div', { class: 'bands' }, ...rows.map((b) => h('div', { class: 'row' }, sw(rgb(b.c)), labels[b.i])).reverse())];
   } else {
     const lo = s?.lo ?? 0, hi = s?.hi ?? 20, span = hi - lo;
     const tick = (f: number) => fmt(lo + span * f, span < 10 ? 1 : 0);

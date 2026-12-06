@@ -149,8 +149,13 @@ export class TerrainLayer {
     canvas.width = canvas.height = 256;
     const src = Math.min(level, MAX_LEVEL), d = level - src;
     const pr = row >> d, pc = col >> d, oy = row - (pr << d), ox = col - (pc << d), sc = 1 / (1 << d);
-    const g = await this.grid(src, pr, pc);
+    // close up, colours come from a 4× coarser grid: flat land then shows its broad low and high
+    // areas instead of the speckle of single buildings and trees (shading keeps the full detail)
+    const cs = level >= 10 ? Math.max(0, src - 2) : src, cd = level - cs;
+    const cr = row >> cd, cc = col >> cd, coy = row - (cr << cd), cox = col - (cc << cd), csc = 1 / (1 << cd);
+    const [g, gc] = await Promise.all([this.grid(src, pr, pc), cs === src ? null : this.grid(cs, cr, cc)]);
     if (!g) return canvas;
+    const gcol = gc ?? g;
     const s = this.settings;
     const fitMode = s.colours === 'fit';
     const lo = this.fit.lo, span = Math.max(1, this.fit.hi - this.fit.lo);
@@ -159,14 +164,17 @@ export class TerrainLayer {
     const lat = yToLat(row + 0.5, level);
     const px = ((2 * HALF) / 2 ** level / 256) * Math.cos((lat * Math.PI) / 180);
     const ex = k * Math.max(1.2, Math.min(3, 3 - (level - 8) * 0.3)); // shading is exaggerated so gentle slopes still show
-    const smooth = level >= 12; // close up, average a little so radar speckle does not dominate
     const Lx = -0.5, Ly = 0.5, Lz = Math.SQRT1_2; // light from the north-west, 45° up
     // positions of pixel centres and pixel edges inside the source tile
     const uc = new Float64Array(256), ue = new Float64Array(257);
     const vc = new Float64Array(256), ve = new Float64Array(257);
+    const ucc = new Float64Array(256), vcc = new Float64Array(256); // the same centres in the colour grid
     for (let i = 0; i < 257; i++) {
       ue[i] = (ox + i / 256) * sc; ve[i] = (oy + i / 256) * sc;
-      if (i < 256) { uc[i] = (ox + (i + 0.5) / 256) * sc; vc[i] = (oy + (i + 0.5) / 256) * sc; }
+      if (i < 256) {
+        uc[i] = (ox + (i + 0.5) / 256) * sc; vc[i] = (oy + (i + 0.5) / 256) * sc;
+        ucc[i] = gc ? (cox + (i + 0.5) / 256) * csc : uc[i]; vcc[i] = gc ? (coy + (i + 0.5) / 256) * csc : vc[i];
+      }
     }
     const img = new ImageData(256, 256);
     const out = img.data;
@@ -178,7 +186,9 @@ export class TerrainLayer {
         if (e !== e) continue;
         const o = (y * 256 + x) * 4;
         const eL = at(g, ue[x], vc[y]), eR = at(g, ue[x + 1], vc[y]), eT = at(g, uc[x], ve[y]), eB = at(g, uc[x], ve[y + 1]);
-        const h = smooth ? (2 * e + eL + eR + eT + eB) / 6 : e;
+        let h = gcol === g ? e : at(gcol, ucc[x], vcc[y]);
+        if (h !== h) h = e;
+        if ((e <= SEA) !== (h <= SEA)) h = e; // keep coastlines sharp
         if (h <= SEA) {
           const dd = Math.min(1, -h / 120);
           c[0] = 168 - 110 * dd; c[1] = 212 - 100 * dd; c[2] = 240 - 70 * dd;
