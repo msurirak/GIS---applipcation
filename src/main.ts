@@ -49,18 +49,20 @@ function applyCompare(maps?: Maps) {
   const m = state.terrain ? 'side' : state.simple && state.simpleCfg.step < 3 ? 'off' : state.compare;
   for (const k of ['swipe', 'side', 'off']) document.body.classList.toggle(`compare-${k}`, m === k);
   for (const b of document.querySelectorAll<HTMLButtonElement>('#compareSeg button')) b.setAttribute('aria-pressed', String(b.dataset.cmp === state.compare));
-  // the left map of the Split view shows the real event or the height of the ground
-  const leftTerrain = m === 'side' && (state.terrain || state.leftMap === 'terrain');
+  // the left map of the Split view, and the left of the Swipe line, show the real event or the height of the ground
+  const leftTerrain = (m === 'side' && (state.terrain || state.leftMap === 'terrain')) || (m === 'swipe' && state.leftMap === 'terrain');
   document.body.classList.toggle('left-terrain', leftTerrain);
+  const legend = $('#terrainLegend'), legendHome = m === 'swipe' ? $('#simWrap') : $('#realWrap');
+  if (legend.parentElement !== legendHome) legendHome.appendChild(legend);
   for (const b of document.querySelectorAll<HTMLButtonElement>('.left-pick button')) b.setAttribute('aria-pressed', String(b.dataset.left === (leftTerrain ? 'terrain' : 'real')));
   // the event card lives on whichever map shows the real event
   const card = $('#realCard');
   const home = m === 'side' ? $('#realWrap') : $('#simWrap');
   if (card.parentElement !== home) home.appendChild(card);
   if (maps) {
-    maps.setLeftTerrain(leftTerrain);
+    maps.setLeftTerrain(m === 'side' && leftTerrain);
+    maps.setSwipe(m === 'swipe', m === 'swipe' && leftTerrain);
     renderTerrainLegend();
-    maps.setSwipe(m === 'swipe');
     if (m === 'side') setTimeout(() => maps.syncFromSim(), 50);
   }
 }
@@ -296,6 +298,7 @@ async function boot() {
   }
   for (const b of document.querySelectorAll<HTMLButtonElement>('#modeSeg button')) b.addEventListener('click', () => setMode(b.dataset.mode as 'simple' | 'pro' | 'engine' | 'terrain'));
   maps.terrain.onDrawn = () => { if (maps.leftTerrain) { renderTerrainLegend(); if (state.terrain) updateTerrainStats(); } };
+  maps.swipeTerrain.onDrawn = () => { if (maps.terrainShown) renderTerrainLegend(); };
   for (const b of document.querySelectorAll<HTMLButtonElement>('.left-pick button')) b.addEventListener('click', () => {
     state.leftMap = b.dataset.left === 'terrain' ? 'terrain' : 'real';
     remember('bfs.left', state.leftMap);

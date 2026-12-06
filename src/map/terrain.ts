@@ -100,11 +100,15 @@ export class TerrainLayer {
   shown: { min: number; max: number; lo: number; hi: number; sea: boolean } | null = null;
   onDrawn: (() => void) | null = null;
   private grids = new Map<string, Promise<Grid | null>>();
+  /** other terrain layers that share these settings (redrawn together) */
+  private mirrors: TerrainLayer[] = [];
   private on = false;
   private fit = { lo: 0, hi: 20 };
   private statsSeq = 0;
 
-  constructor(private view: MapView) {
+  /** `shareWith`: another terrain layer whose settings and loaded heights this one uses too. */
+  constructor(private view: MapView, shareWith?: TerrainLayer) {
+    if (shareWith) { this.settings = shareWith.settings; this.grids = shareWith.grids; shareWith.mirrors.push(this); }
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const self = this;
     const Tiles = (BaseTileLayer as unknown as { createSubclass(def: object): new (p?: object) => BaseTileLayer }).createSubclass({
@@ -127,6 +131,7 @@ export class TerrainLayer {
     Object.assign(this.settings, s);
     try { localStorage.setItem('bfs.terrain', JSON.stringify(this.settings)); } catch { /* storage unavailable */ }
     this.layer.refresh();
+    for (const m of this.mirrors) if (m.on) m.layer.refresh();
     this.onDrawn?.();
   }
 
