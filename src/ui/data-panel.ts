@@ -123,11 +123,13 @@ function districtsSection() {
         h('td', null, x.e.pipeKm ? fmt(x.pipes, 1) : '–'), h('td', null, x.e.pumps ? fmt(x.e.pumpCap, x.e.pumpCap < 10 ? 1 : 0) : '0'),
         ...(peak.size ? [h('td', null, x.model !== null ? `${fmt(x.model * 100, 1)}` : '–')] : [])))));
     let agree: HTMLElement | null = null;
-    if (peak.size) {
+    if (peak.size && r?.scenario.rainPreset !== 'sept2026') {
+      agree = h('p', { class: 'help' }, L('The run on screen is not the September 2026 replay, so the reports are not a check of it. Open a ready-made Sept 2026 result (Rain tab) to compare.', 'ผลบนจอไม่ใช่การจำลองเหตุการณ์ ก.ย. 2569 จึงเทียบกับการแจ้งน้ำท่วมไม่ได้ เปิดผลสำเร็จรูป ก.ย. 2569 (แท็บฝน) เพื่อเปรียบเทียบ'));
+    } else if (peak.size) {
       const rho = spearman(rows.map((x) => x.dens), rows.map((x) => x.model ?? 0));
       agree = h('p', { class: 'help' }, L(
-        `Rank agreement between the simulation on screen and flood reports per km²: ${fmt(rho, 2)} (1 = same order). The reports are an independent check, but they follow where people live and report, and cover 25 Sep 2026 onwards.`,
-        `ความสอดคล้องของลำดับระหว่างผลจำลองบนจอกับจำนวนแจ้งน้ำท่วมต่อ ตร.กม.: ${fmt(rho, 2)} (1 = ลำดับเดียวกัน) ข้อมูลแจ้งเป็นการตรวจสอบอิสระ แต่ขึ้นกับจำนวนคนที่อยู่และแจ้ง และนับตั้งแต่ 25 ก.ย. 69`));
+        `Rank agreement between this Sept 2026 replay and flood reports per km²: ${fmt(rho, 2)} (1 = same order, 0 = unrelated). The reports were not used to tune the model, but they follow where people live and report, and run from 25 Sep 2026, after the peak. Districts with many reports and little simulated flooding are where the model is weakest.`,
+        `ความสอดคล้องของลำดับระหว่างการจำลอง ก.ย. 2569 กับจำนวนแจ้งน้ำท่วมต่อ ตร.กม.: ${fmt(rho, 2)} (1 = ลำดับเดียวกัน 0 = ไม่สัมพันธ์) ข้อมูลแจ้งไม่ได้ใช้ปรับแบบจำลอง แต่ขึ้นกับจำนวนคนที่อยู่และแจ้ง และนับตั้งแต่ 25 ก.ย. 69 หลังช่วงสูงสุด เขตที่มีแจ้งมากแต่จำลองท่วมน้อยคือจุดที่แบบจำลองอ่อนที่สุด`));
     }
     body.replaceChildren(
       h('p', { class: 'help' }, L('Observed counts and simple densities, not a flood probability. Click a column to sort, a row to zoom.', 'เป็นจำนวนที่สังเกตได้และความหนาแน่นอย่างง่าย ไม่ใช่ความน่าจะเป็นของน้ำท่วม คลิกหัวตารางเพื่อเรียง คลิกแถวเพื่อซูม')),

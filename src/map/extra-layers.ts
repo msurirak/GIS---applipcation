@@ -243,7 +243,7 @@ export class ExtraLayers {
     if (r.stream) rows.push({ k: L('Waterway', 'ลำน้ำ'), v: r.stream });
     if (r.project) rows.push({ k: L('RID project', 'โครงการ ชป.'), v: r.project });
     rows.push({ k: L('Pumping right now', 'สูบอยู่ตอนนี้'), v: L('not published', 'ไม่มีข้อมูลเปิด') });
-    if (model && model.d < 0.4) rows.push({ k: L('In the simulation', 'ในแบบจำลอง'), v: `${model.p.name || model.p.id}${model.p.cap ? ` · ${fmt(model.p.cap, 1)} m³/s` : ''}`, tag: 'model' });
+    if (model && model.d < 0.4) rows.push({ k: L('Nearest pump in the model', 'เครื่องสูบใกล้สุดในแบบจำลอง'), v: `${model.p.name || model.p.id}${model.p.cap ? ` · ${fmt(model.p.cap, 1)} m³/s` : ''}`, tag: 'model' });
     return {
       title: r.name || L('Pumping station', 'สถานีสูบน้ำ'), kind: 'pump', rows, lon: r.lon, lat: r.lat,
       source: `BMA GIS (${[...new Set(r.srcs)].join(', ')})`,
@@ -405,7 +405,8 @@ export class ExtraLayers {
   private traffyLayer() {
     return new FeatureLayer({
       url: BMA_TRAFFY, title: 'traffy', outFields: [], popupEnabled: false,
-      renderer: { type: 'heatmap', radius: 9, maxDensity: 0.02, minDensity: 0, colorStops: [
+      opacity: 0.8,
+      renderer: { type: 'heatmap', radius: 7, maxDensity: 0.05, minDensity: 0, colorStops: [
         { ratio: 0, color: 'rgba(255,255,255,0)' }, { ratio: 0.15, color: 'rgba(253,224,71,0.55)' }, { ratio: 0.4, color: 'rgba(249,115,22,0.75)' },
         { ratio: 0.7, color: 'rgba(220,38,38,0.85)' }, { ratio: 1, color: 'rgba(127,29,29,0.95)' },
       ] } as never,
