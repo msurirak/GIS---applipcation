@@ -134,7 +134,7 @@ function districtsSection() {
       h('div', { class: 'grid2', style: 'margin-bottom:8px' },
         h('button', { class: 'btn small', type: 'button', onclick: () => showLayer('pastFlood') }, L('Colour districts on the map', 'ระบายสีเขตบนแผนที่')),
         h('button', { class: 'btn small', type: 'button', onclick: () => showLayer('traffy') }, L('Show the reports', 'แสดงจุดที่แจ้ง'))),
-      h('div', { class: 'dtable-wrap' }, table), agree,
+      h('div', { class: 'dtable-wrap' }, table), ...(agree ? [agree] : []),
     );
   }, (e) => body.replaceChildren(h('p', { class: 'note' }, L(`BMA GIS did not answer (${e.message}).`, `GIS กทม. ไม่ตอบ (${e.message})`))));
   return sec(L('Bangkok districts: past flooding and drainage', 'เขตในกรุงเทพฯ: น้ำท่วมที่ผ่านมาและระบบระบายน้ำ'), body);
