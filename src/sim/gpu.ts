@@ -20,7 +20,7 @@ const SLOT = MAX_DISTRICTS * SLOT_D + MAX_LINKS + 4; // + water moved along each
 // shared numbers (one f32 each), then the rain zones and the per-district values
 const O = {
   e: 0, dt: 1, eNew: 2, batchEnd: 3, dtMax: 4, minD: 5, statsClock: 6, statsElapsed: 7, statsFlag: 8, steps: 9, lastDt: 10, dtCfl: 11,
-  manning: 12, pumpEff: 13, nz: 14, bT0: 15, bT1: 16, nb: 17, T0: 18, batchStart: 19, batchIdx: 20, area: 21, nLinks: 22,
+  manning: 12, pumpEff: 13, nz: 14, bT0: 15, bT1: 16, nb: 17, T0: 18, batchStart: 19, batchIdx: 20, area: 21, nLinks: 22, chunkEnd: 23,
 };
 const OZ = 24; // per zone: start, duration, rate (mm/h), peak profile
 const OZR = OZ + MAX_ZONES * 4; // per zone: rain rate now (m/s)
@@ -109,9 +109,10 @@ const CLOCK = COMMON + GL_RW + /* wgsl */ `
   let hRef = min(max(bitcast<f32>(atomicLoad(&fdm)), 0.05), H_CAP);
   let cfl = min(gl[O_dtMax], (0.7 * gl[O_minD]) / sqrt(G * hRef));
   gl[O_dtCfl] = cfl;
-  let bEnd = gl[O_batchEnd];
+  // a batch takes steps until its end is passed (the canal update then runs at the next step boundary);
+  // only the end of the chunk cuts a step short
   var dt = 0.0;
-  if (t < bEnd - 1e-4) { dt = min(cfl, bEnd - t); }
+  if (t < gl[O_batchEnd] - 1e-4) { dt = min(cfl, gl[O_chunkEnd] - t); }
   gl[O_dt] = dt;
   // rain per zone at the start of the step (m/s per unit of the zone's cell weight)
   let tabs = gl[O_T0] + t;
@@ -673,6 +674,7 @@ export class GpuFloodEngine extends FloodEngine {
       // the chunk's clock starts at 0 (precise in 32-bit floats); T0 places it in the run
       this.setGlobals(O.e, [0, 0, 0]);
       this.setGlobals(O.T0, [t0, 0, 0]);
+      this.setGlobals(O.chunkEnd, [len]);
       // the two latest water levels from the coarser level around a detailed area
       const b = c.boundary;
       let nbCells = 0;
@@ -695,7 +697,7 @@ export class GpuFloodEngine extends FloodEngine {
         const bEnd = Math.min(len, (j + 1) * BATCH);
         this.setGlobals(O.batchEnd, [bEnd]);
         // enough steps for the batch at the current step length, with room to spare (extra steps do nothing)
-        const steps = Math.min(400, Math.ceil((bEnd - j * BATCH) / (this.dtCfl * 0.7)) + 2);
+        const steps = Math.min(400, Math.ceil((bEnd - j * BATCH) / Math.min(this.dtCfl * 0.7, bEnd - j * BATCH)) + 2);
         const enc = dev.createCommandEncoder();
         const pass = enc.beginComputePass();
         for (let s = 0; s < steps; s++) {
