@@ -109,7 +109,7 @@ export function terrainPanel(ctx: Ctx): HTMLElement {
     field(L('Colours', 'สี'),
       seg([{ v: 'bands', label: L('Height bands', 'แบ่งช่วงความสูง') }, { v: 'fit', label: L('More detail here', 'ละเอียดตามที่เห็น') }] as const, s.colours, (v) => { tr.set({ colours: v }); redo(); }),
       h('p', { class: 'help' }, s.colours === 'bands'
-        ? L('Fixed bands from below sea level to mountain tops, the same everywhere. The legend is on the left map.', 'ช่วงสีคงที่ตั้งแต่ต่ำกว่าระดับทะเลถึงยอดเขา เหมือนกันทุกที่ ดูคำอธิบายสีบนแผนที่ซ้าย')
+        ? L('Fixed bands from below sea level to mountain tops, the same everywhere. The legend is on the map.', 'ช่วงสีคงที่ตั้งแต่ต่ำกว่าระดับทะเลถึงยอดเขา เหมือนกันทุกที่ ดูคำอธิบายสีบนแผนที่')
         : L('Colours stretch over the heights on screen, so small differences show. They change as you move.', 'สีปรับตามความสูงที่เห็นบนจอ จึงเห็นความต่างเล็ก ๆ ได้ และจะเปลี่ยนเมื่อเลื่อนแผนที่'))),
     field(L('Hill shading', 'เงาภูเขา'),
       seg([{ v: 0, label: L('Off', 'ปิด') }, { v: 0.6, label: L('Light', 'อ่อน') }, { v: 1.2, label: L('Strong', 'เข้ม') }], s.shade === 0 ? 0 : s.shade < 0.9 ? 0.6 : 1.2, (v) => { tr.set({ shade: v }); redo(); })),
@@ -128,7 +128,7 @@ export function terrainPanel(ctx: Ctx): HTMLElement {
         });
         return h('div', { class: 'field', style: 'margin-top:6px' }, h('label', null, h('span', null, L('Exact height', 'ระดับที่ต้องการ')), val), input);
       })() : null,
-      h('p', { class: 'help' }, L('Only compares heights: it ignores dikes, pumps and whether water can reach a place. The right map shows a real simulation.', 'เทียบความสูงเท่านั้น ไม่คิดคันกั้นน้ำ เครื่องสูบน้ำ หรือว่าน้ำไปถึงหรือไม่ แผนที่ขวาคือการจำลองจริง'))),
+      h('p', { class: 'help' }, L('Only compares heights: it ignores dikes, pumps and whether water can reach a place. The flood simulation is the real model.', 'เทียบความสูงเท่านั้น ไม่คิดคันกั้นน้ำ เครื่องสูบน้ำ หรือว่าน้ำไปถึงหรือไม่ การจำลองน้ำท่วมคือแบบจำลองจริง'))),
     statsEl,
   );
 
