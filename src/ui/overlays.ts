@@ -15,6 +15,7 @@ import { renderPanel } from './panels.ts';
 import { EXTRA_GROUPS, type CardRow, type InfoCard } from '../map/extra-layers.ts';
 import { addPin, moreEl, rowsEl } from './pins.ts';
 import { floodRecurrence, hasGistda } from '../data/live.ts';
+import { rampCss } from '../map/terrain.ts';
 
 const Lx = (en: string, th: string) => pick({ en, th });
 const PIN_ICON = '<path d="M9 3h6l-1 6 3 3H7l3-3zM12 12v9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>';
@@ -46,6 +47,7 @@ export function renderLegend() {
   const th = state.theme;
   const effective = r && !r.done && o !== 'depth' && o !== 'district' && o !== 'ground' ? 'depth' : o;
   const ticks = (vals: string[], unit?: string) => h('div', { class: 'ticks' }, ...vals.map((v) => h('span', null, v)), unit ? h('span', null, unit) : null);
+  if (state.terrain) { el.replaceChildren(...terrainLegend(ticks)); return; }
   let body: Node[];
   if (effective === 'depth' || effective === 'max') {
     body = [h('h4', null, t(effective === 'max' ? 'ov.max' : 'legend.depth')), h('div', { class: 'bar', style: `background:${gradientCss(DEPTH_STOPS[th])}` }), ticks(DEPTH_TICKS, t('unit.cm'))];
@@ -68,6 +70,23 @@ export function renderLegend() {
     body.push(h('div', { class: 'lod' }, t(r.levels.length > 1 ? 'legend.lodDetail' : 'legend.lodCity', { lv })));
   }
   el.replaceChildren(...body);
+}
+
+function terrainLegend(ticks: (vals: string[], unit?: string) => HTMLElement): Node[] {
+  const tr = ctx.maps.terrain, s = tr.shown, w = tr.settings.water;
+  const lo = s?.lo ?? 0, hi = s?.hi ?? 20, span = hi - lo;
+  const tick = (f: number) => fmt(lo + span * f, span < 10 ? 1 : 0);
+  return [
+    h('h4', null, Lx('Ground height above sea level', 'ความสูงพื้นดินจากระดับทะเล')),
+    h('div', { class: 'bar', style: `background:${rampCss()}` }),
+    ticks([tick(0), tick(0.25), tick(0.5), tick(0.75), tick(1)], Lx('m', 'ม.')),
+    h('div', { class: 'row' }, h('span', { class: 'sw', style: 'background:rgb(95,160,205)' }), Lx('Below −2 m: sea, and some rivers in the data', 'ต่ำกว่า −2 ม.: ทะเล และแม่น้ำบางส่วนในข้อมูล')),
+    w !== null ? h('div', { class: 'row' }, h('span', { class: 'sw', style: 'background:rgb(37,99,235)' }), Lx(`Land at or below ${fmt(w, 1)} m`, `พื้นที่ต่ำกว่าหรือเท่ากับ ${fmt(w, 1)} ม.`)) : null,
+    h('div', { class: 'lod' }, s
+      ? Lx(`On screen ${Number.isFinite(s.min) ? `${fmt(s.min)}–${fmt(s.max)} m` : 'only sea'} · ${tr.settings.range === 'auto' ? 'colours fit the view' : 'fixed colours'} · SRTM (USGS) via Mapzen Terrain Tiles`,
+        `บนจอ ${Number.isFinite(s.min) ? `${fmt(s.min)}–${fmt(s.max)} ม.` : 'มีแต่ทะเล'} · ${tr.settings.range === 'auto' ? 'สีปรับตามที่เห็น' : 'สีคงที่'} · SRTM (USGS) ผ่าน Mapzen Terrain Tiles`)
+      : Lx('Loading heights…', 'กำลังโหลดความสูง…')),
+  ].filter(Boolean) as Node[];
 }
 
 export function renderLayers() {
@@ -170,8 +189,58 @@ function showCard(card: InfoCard, hit: MapHit) {
   if (hit.pin) { addPin(card); hideInspector(); }
 }
 
+/** Terrain mode: the height of the ground where the map was clicked. */
+function showTerrainCard(hit: MapHit) {
+  const el = document.getElementById('inspector')!;
+  ctx.maps.showPumpRoute(null);
+  const ask = ++inspectSeq;
+  const tr = ctx.maps.terrain;
+  const d = hit.district;
+  const title = d ? `${Lx('Ground height', 'ความสูงพื้นดิน')} · ${districtName(ctx.meta, d)}` : Lx('Ground height', 'ความสูงพื้นดิน');
+  const card: InfoCard = {
+    title, kind: 'terrain', rows: [], lon: hit.lon, lat: hit.lat,
+    source: Lx('Terrain Tiles (Mapzen, on AWS) · SRTM data courtesy of the U.S. Geological Survey', 'Terrain Tiles (Mapzen บน AWS) · ข้อมูล SRTM โดย U.S. Geological Survey'),
+    note: Lx('Radar heights from 2000 include trees and buildings; on flat land they can be several metres off.', 'ความสูงจากเรดาร์ปี 2543 รวมต้นไม้และอาคาร ในที่ราบอาจคลาดเคลื่อนหลายเมตร'),
+  };
+  const box = h('div', null, h('p', { class: 'note' }, Lx('Reading the height…', 'กำลังอ่านความสูง…')));
+  const evBox = h('div', null);
+  el.replaceChildren(
+    h('button', { class: 'close', type: 'button', 'aria-label': 'Close', onclick: hideInspector }, svg(ICONS.close, 14)),
+    h('h4', null, title), box, evBox,
+    h('p', { class: 'note', style: 'margin:8px 0 0' }, card.note!),
+    h('div', { class: 'actions' }, pinButton(card)),
+    h('div', { class: 'src' }, card.source),
+  );
+  place(el, hit);
+  const m = (v: number) => `${fmt(v, Math.abs(v) < 10 ? 1 : 0)} ${Lx('m', 'ม.')}`;
+  const height = Promise.all([tr.heightAt(hit.lon, hit.lat), tr.rangeAround(hit.lon, hit.lat, 2)]).then(([z, rg]) => {
+    const rows: CardRow[] = [];
+    if (z === null) rows.push({ k: Lx('Height above sea level', 'ความสูงจากระดับทะเล'), v: Lx('could not load', 'โหลดไม่ได้') });
+    else {
+      rows.push({ k: Lx('Height above sea level', 'ความสูงจากระดับทะเล'), v: z < -2 ? `${m(z)} (${Lx('below sea level', 'ต่ำกว่าระดับทะเล')})` : m(z), tag: 'observed' });
+      if (rg) {
+        rows.push({ k: Lx('Lowest–highest within 2 km', 'ต่ำสุด–สูงสุดในรัศมี 2 กม.'), v: `${fmt(rg.min, Math.abs(rg.min) < 10 ? 1 : 0)}–${m(rg.max)}`, tag: 'observed' });
+        rows.push({ k: Lx('Above the lowest ground within 2 km', 'สูงกว่าจุดต่ำสุดในรัศมี 2 กม.'), v: m(Math.max(0, z - rg.min)), tag: 'derived' });
+      }
+      const w = tr.settings.water;
+      if (w !== null) rows.push({ k: Lx(`Against the ${fmt(w, 1)} m level you set`, `เทียบกับระดับ ${fmt(w, 1)} ม. ที่ตั้งไว้`), v: z <= w ? Lx(`${m(w - z)} below it`, `ต่ำกว่า ${m(w - z)}`) : Lx(`${m(z - w)} above it`, `สูงกว่า ${m(z - w)}`), tag: 'model' });
+    }
+    rows.push({ k: Lx('Location', 'พิกัด'), v: `${hit.lat.toFixed(4)}°N, ${hit.lon.toFixed(4)}°E` });
+    card.rows.unshift(...rows);
+    if (ask === inspectSeq && !el.hidden) { box.replaceChildren(rowsEl(rows)); place(el, hit); }
+  });
+  const near = ctx.maps.extra.nearbyRows(hit.lon, hit.lat).catch(() => [] as CardRow[]).then((ev) => {
+    card.rows.push(...ev);
+    if (ask !== inspectSeq || el.hidden || !ev.length) return;
+    evBox.replaceChildren(h('div', { class: 'lbl', style: 'margin:8px 0 3px' }, Lx('Measured nearby', 'ข้อมูลที่วัดได้ใกล้เคียง')), rowsEl(ev));
+    place(el, hit);
+  });
+  if (hit.pin) Promise.all([height, near]).then(() => { addPin(card); hideInspector(); }, () => {});
+}
+
 export function showInspector(hit: MapHit) {
   if (hit.card) { inspectSeq++; showCard(hit.card, hit); return; }
+  if (state.terrain && !hit.pumpId && !hit.tunnelId) { showTerrainCard(hit); return; }
   const el = document.getElementById('inspector')!;
   const r = ctx.client.result;
   const s = state.scenario;
