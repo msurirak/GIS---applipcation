@@ -8,6 +8,7 @@ import { areaGeom, buildCity, districtShare, edgeLevels, edgeLinks, type AreaReq
 import { districtSigma, engineConfig, type GridMeta } from './scenario.ts';
 import type { Fine } from './terrain.ts';
 import type { Scenario } from './presets.ts';
+import { GpuFloodEngine } from './gpu.ts';
 
 export interface LevelInfo {
   name: 'city' | 'detail'; factor: Factor; sub: Sub; metres: number;
@@ -47,6 +48,35 @@ export interface LevelResult { maxLevel: Int16Array; bandStart: Float32Array; ba
 
 const SUB = 300; // s: how often the city level hands its edge water levels to the detailed level
 
+// Built levels (fine cells with their storage tables and face sills) are kept between runs: a level only
+// depends on its area, the flood-wall height and the street concentration, so changing the rain, drains or
+// river starts the next run straight away. The city level is built ahead, as soon as the terrain loads.
+const levelCache = new Map<string, Level>();
+const MAX_CACHED_CELLS = 1_200_000;
+function cachedLevel(key: string, build: () => Level): Level {
+  const have = levelCache.get(key);
+  if (have) { levelCache.delete(key); levelCache.set(key, have); return have; }
+  const level = build();
+  levelCache.set(key, level);
+  let cells = 0;
+  for (const l of levelCache.values()) cells += l.n;
+  for (const [k, l] of levelCache) {
+    if (cells <= MAX_CACHED_CELLS || levelCache.size <= 1) break;
+    if (k === key) continue;
+    levelCache.delete(k);
+    cells -= l.n;
+  }
+  return level;
+}
+const levelKey = (geom: { name: string; factor: number; fx0: number; fy0: number; nx: number; ny: number; sub?: number }, crest: number, sigma: Float32Array) =>
+  `${geom.name}|${geom.factor}|${geom.sub || 1}|${geom.fx0},${geom.fy0},${geom.nx},${geom.ny}|${crest}|${Array.from(sigma, (v) => v.toFixed(4)).join(',')}`;
+
+/** Builds the city level for a scenario ahead of time (so the first run starts at once). */
+export function prebuildCity(fine: Fine, meta: GridMeta, scenario: Scenario): Level {
+  const sigma = districtSigma(meta, scenario), crest = scenario.river.dikeCrest;
+  return cachedLevel(levelKey({ name: 'city', factor: 6, fx0: 0, fy0: 0, nx: meta.fine.nx, ny: meta.fine.ny }, crest, sigma), () => buildCity(fine, meta, crest, sigma));
+}
+
 export class Simulation {
   readonly levels: Level[] = [];
   readonly engines: FloodEngine[] = [];
@@ -60,14 +90,15 @@ export class Simulation {
   readonly area: AreaRequest;
   readonly frames: number;
 
-  /** levelsOnly: build the levels but no engines (to show a saved run). */
-  constructor(fine: Fine, meta: GridMeta, scenario: Scenario, area: AreaRequest, frames: number, levelsOnly = false) {
+  /** levelsOnly: build the levels but no engines (to show a saved run). gpu: run on the graphics card. */
+  constructor(fine: Fine, meta: GridMeta, scenario: Scenario, area: AreaRequest, frames: number, levelsOnly = false, gpu: GPUDevice | null = null) {
     this.fine = fine; this.meta = meta; this.scenario = scenario; this.area = area; this.frames = frames;
     const sigma = districtSigma(meta, scenario);
     const crest = scenario.river.dikeCrest;
-    const city = buildCity(fine, meta, crest, sigma);
+    const city = prebuildCity(fine, meta, scenario);
     this.levels.push(city);
-    if (!levelsOnly) this.engines.push(new FloodEngine(city, engineConfig(meta, scenario, city, { frames, dtMax: 60 })));
+    const engine = (lv: Level, cfg: ReturnType<typeof engineConfig>) => (gpu ? new GpuFloodEngine(gpu, lv, cfg) : new FloodEngine(lv, cfg));
+    if (!levelsOnly) this.engines.push(engine(city, engineConfig(meta, scenario, city, { frames, dtMax: 60 })));
     if (area.mode === 'detail') {
       if (!area.districts.length) throw new Error('Pick at least one district for the detailed area');
       const sub = area.sub || 1;
@@ -76,7 +107,7 @@ export class Simulation {
       if (!geom) throw new Error('Selected districts not found');
       const cells = geom.nx * geom.ny;
       if (cells > maxCells(factor, sub)) throw new Error(`The selected area is too big for ${levelMetres(factor, sub)} m (${cells.toLocaleString()} cells). Pick fewer districts or a coarser level.`);
-      const detail = buildAnyLevel(fine, meta.fine, geom, { crest, sigma });
+      const detail = cachedLevel(levelKey(geom, crest, sigma), () => buildAnyLevel(fine, meta.fine, geom, { crest, sigma }));
       const share = districtShare(fine, meta, geom);
       const dtMax = levelDtMax(factor, sub);
       this.levels.push(detail);
@@ -84,7 +115,7 @@ export class Simulation {
         const cfg = engineConfig(meta, scenario, detail, { frames, dtMax, cellShare: share });
         this.links = edgeLinks(detail, city);
         cfg.boundary = { cells: this.links.cells, times: [0], levels: [edgeLevels(this.engines[0], this.links.parent)] };
-        this.engines.push(new FloodEngine(detail, cfg));
+        this.engines.push(engine(detail, cfg));
       }
       this.focus = new Set(area.districts);
     } else {
@@ -122,6 +153,33 @@ export class Simulation {
     }
     return city.t < until - 1e-6;
   }
+
+  /** Same as advanceChunk for engines on the graphics card (which answer asynchronously). */
+  async advanceChunkAsync(until: number) {
+    const city = this.engines[0];
+    if (city.t >= until - 1e-3) return false;
+    const next = Math.min(until, city.t + SUB);
+    const go = (e: FloodEngine, t: number) => (e instanceof GpuFloodEngine ? e.advanceAsync(t) : Promise.resolve(e.advance(t)));
+    await go(city, next);
+    const det = this.engines[1];
+    if (det && this.links) {
+      const b = det.c.boundary!;
+      b.times.push(city.t);
+      b.levels.push(city instanceof GpuFloodEngine ? await city.edgeLevels(this.links.parent) : edgeLevels(city, this.links.parent));
+      await go(det, next);
+      if (b.times.length > 2) { b.times.splice(0, b.times.length - 2); b.levels.splice(0, b.levels.length - 2); }
+    }
+    return city.t < until - 1e-3;
+  }
+
+  /** Brings the water of GPU engines back for a snapshot (and their end-of-run figures when `results`). */
+  async sync(results = false) {
+    for (const e of this.engines) if (e instanceof GpuFloodEngine) await (results ? e.pullResults() : e.pull());
+  }
+
+  get gpu() { return this.engines.some((e) => e instanceof GpuFloodEngine); }
+
+  destroy() { for (const e of this.engines) if (e instanceof GpuFloodEngine) e.destroy(); }
 
   /** Runs straight to `until` (Node tests). */
   advance(until: number) { while (this.advanceChunk(until)); }

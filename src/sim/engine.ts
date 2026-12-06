@@ -145,20 +145,20 @@ export class FloodEngine {
   lastDt = 0;
   readonly startStorage: number;
   // sums since the previous snapshot (m3), for averaged rates
-  private accIn: Float64Array;
-  private accSpill: Float64Array;
-  private accPump: Float64Array;
-  private accLink: Float64Array;
-  private accT = 0;
-  private accSteps = 0;
+  protected accIn: Float64Array;
+  protected accSpill: Float64Array;
+  protected accPump: Float64Array;
+  protected accLink: Float64Array;
+  protected accT = 0;
+  protected accSteps = 0;
   totals: Totals = { rain: 0, soaked: 0, drained: 0, pumped: 0, spilled: 0, outflow: 0, river: 0, sink: 0, inflow: 0, surface: 0, storage: 0 };
   private sums = new Float64Array(4);
   private causeQueue: Uint32Array;
-  private pumpEff: number;
-  private backflow: Float32Array;
-  private cellArea: number;
+  protected pumpEff: number;
+  protected backflow: Float32Array;
+  protected cellArea: number;
   private rainZoneActive: boolean[] = [];
-  private statsClock = 0;
+  protected statsClock = 0;
   private bndIndex = 0;
 
   constructor(level: Level, config: EngineConfig) {
@@ -480,7 +480,7 @@ export class FloodEngine {
     if (!any) add(4, 1); // water ran here from higher ground and pools
   }
 
-  private nearRiverOverflow(i: number) {
+  protected nearRiverOverflow(i: number) {
     if (this.c.riverStage <= this.c.dikeCrest - 0.05) return false;
     const { nx, ny } = this.g, x = i % nx, y = (i / nx) | 0, f = this.fixed;
     for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
