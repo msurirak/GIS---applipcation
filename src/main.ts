@@ -3,7 +3,7 @@ import lightTheme from '@arcgis/core/assets/esri/themes/light/main.css?url';
 import darkTheme from '@arcgis/core/assets/esri/themes/dark/main.css?url';
 
 import { setLang, t, type Key } from './i18n.ts';
-import { state, on, emit, remember } from './store.ts';
+import { state, on, emit, remember, compareNow } from './store.ts';
 import { SimClient } from './sim/client.ts';
 import { Maps } from './map/maps.ts';
 import { $, svg, ICONS } from './ui/dom.ts';
@@ -46,13 +46,15 @@ applyStaticText();
 /** Real-event comparison: swipe over the simulation map, two maps side by side, or off. */
 function applyCompare(maps?: Maps) {
   // while choosing districts and painting rain the real event would only get in the way
-  const m = state.terrain ? 'side' : state.simple && state.simpleCfg.step < 3 ? 'off' : state.compare;
+  const m = state.terrain ? state.terrainCompare : state.simple && state.simpleCfg.step < 3 ? 'off' : state.compare;
   for (const k of ['swipe', 'side', 'off']) document.body.classList.toggle(`compare-${k}`, m === k);
-  for (const b of document.querySelectorAll<HTMLButtonElement>('#compareSeg button')) b.setAttribute('aria-pressed', String(b.dataset.cmp === state.compare));
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#compareSeg button')) b.setAttribute('aria-pressed', String(b.dataset.cmp === compareNow()));
   // the left map of the Split view, and the left of the Swipe line, show the real event or the height of the ground
-  const leftTerrain = (m === 'side' && (state.terrain || state.leftMap === 'terrain')) || (m === 'swipe' && state.leftMap === 'terrain');
-  document.body.classList.toggle('left-terrain', leftTerrain);
-  const legend = $('#terrainLegend'), legendHome = m === 'swipe' ? $('#simWrap') : $('#realWrap');
+  // (Terrain mode always shows terrain there, and with the view Off the one map shows terrain only)
+  const leftTerrain = (m === 'side' || m === 'swipe') && (state.terrain || state.leftMap === 'terrain');
+  const terrainOnly = state.terrain && m === 'off';
+  document.body.classList.toggle('left-terrain', leftTerrain || terrainOnly);
+  const legend = $('#terrainLegend'), legendHome = m === 'side' ? $('#realWrap') : $('#simWrap');
   if (legend.parentElement !== legendHome) legendHome.appendChild(legend);
   for (const b of document.querySelectorAll<HTMLButtonElement>('.left-pick button')) b.setAttribute('aria-pressed', String(b.dataset.left === (leftTerrain ? 'terrain' : 'real')));
   // the event card lives on whichever map shows the real event
@@ -62,7 +64,10 @@ function applyCompare(maps?: Maps) {
   if (maps) {
     maps.setLeftTerrain(m === 'side' && leftTerrain);
     maps.setSwipe(m === 'swipe', m === 'swipe' && leftTerrain);
+    maps.setTerrainOnly(terrainOnly);
+    maps.refreshMirrors();
     renderTerrainLegend();
+    if (state.terrain) renderPanel();
     if (m === 'side') setTimeout(() => maps.syncFromSim(), 50);
   }
 }
@@ -321,15 +326,17 @@ async function boot() {
     sim.style.left = `${sl}px`;
     sim.style.top = `${simTop}px`;
   };
-  addEventListener('resize', () => { if (state.compare === 'swipe') maps.onSwipeMove?.(maps.swipePosition); });
+  addEventListener('resize', () => { if (compareNow() === 'swipe') maps.onSwipeMove?.(maps.swipePosition); });
   applyCompare(maps);
-  setCompareSetter((m) => { state.compare = m; remember('bfs.compare2', m); applyCompare(maps); });
+  // Terrain mode keeps its own Split/Swipe/Off choice
+  const chooseCompare = (m: 'swipe' | 'side' | 'off') => {
+    if (state.terrain) { state.terrainCompare = m; remember('bfs.tcompare', m); } else { state.compare = m; remember('bfs.compare2', m); }
+    hideInspector();
+    applyCompare(maps);
+  };
+  setCompareSetter(chooseCompare);
   for (const b of document.querySelectorAll<HTMLButtonElement>('#compareSeg button')) {
-    b.addEventListener('click', () => {
-      state.compare = b.dataset.cmp as 'swipe' | 'side' | 'off';
-      remember('bfs.compare2', state.compare);
-      applyCompare(maps);
-    });
+    b.addEventListener('click', () => chooseCompare(b.dataset.cmp as 'swipe' | 'side' | 'off'));
   }
   for (const b of document.querySelectorAll<HTMLButtonElement>('#langSeg button')) {
     b.addEventListener('click', () => {

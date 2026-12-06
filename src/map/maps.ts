@@ -559,9 +559,22 @@ export class Maps {
 
   // ---------------------------------------------------------------- swipe comparison
   /** Real event on the left of a draggable divider, simulated water on the right, on one map. */
-  /** Whether terrain is on screen (left map of Split, or left of the Swipe line), and which layer shows it. */
-  get terrainShown() { return this.leftTerrain || (!!this.swipe && this.swipeWithTerrain); }
-  get activeTerrain() { return this.swipe && this.swipeWithTerrain ? this.swipeTerrain : this.terrain; }
+  /** Terrain mode with the view set to Off: the one map shows the height of the ground only. */
+  private terrainOnly = false;
+  setTerrainOnly(on: boolean) {
+    this.terrainOnly = on;
+    if (on) this.swipeTerrain.setOn(true);
+    else if (!(this.swipe && this.swipeWithTerrain)) this.swipeTerrain.setOn(false);
+    if (!this.swipe) { this.flood.visible = !on; (this.layers.districtsFill as GraphicsLayer).visible = !on; }
+  }
+
+  /** Whether terrain is on screen (left map of Split, left of the Swipe line, or the whole map), and which layer shows it. */
+  get terrainShown() { return this.leftTerrain || (!!this.swipe && this.swipeWithTerrain) || this.terrainOnly; }
+  get activeTerrain() { return (this.swipe && this.swipeWithTerrain) || this.terrainOnly ? this.swipeTerrain : this.terrain; }
+  /** Whether a click on the simulation map (x in pixels) landed on terrain rather than on the simulation. */
+  terrainAt(x: number) { return this.terrainOnly || (!!this.swipe && this.swipeWithTerrain && x < (this.sim.width * this.swipePosition) / 100); }
+  /** Monitoring stations also go on the left map when it shows terrain. */
+  refreshMirrors() { this.extra.setMirror(this.leftTerrain ? this.real : null); }
 
   /** Swipe view; left of the line shows the real event, or the height of the ground when `terrain`. */
   setSwipe(on: boolean, terrain = false) {
@@ -698,10 +711,20 @@ export class Maps {
     this.sim.goTo(target).then(() => this.syncFromSim()).catch(() => {});
   }
 
-  private handleRealClick(e: ClickEvent) {
+  private async handleRealClick(e: ClickEvent) {
     if (!this.leftTerrain || !e.mapPoint) return;
     const lon = e.mapPoint.longitude ?? 0, lat = e.mapPoint.latitude ?? 0;
-    this.clickHandler?.({ side: 'left', lon, lat, district: this.districtAt(lon, lat), screen: { x: e.x, y: e.y }, pin: !!e.native?.shiftKey });
+    const hit: MapHit = { side: 'left', lon, lat, district: this.districtAt(lon, lat), screen: { x: e.x, y: e.y }, pin: !!e.native?.shiftKey };
+    // a monitoring station under the click opens its own card
+    const mirrors = this.extra.mirrorHittable();
+    if (mirrors.length) {
+      try {
+        const res = await this.real.hitTest(e, { include: mirrors as never });
+        const r = res.results.find((x) => x.type === 'graphic');
+        if (r && r.type === 'graphic') { const c = await this.extra.cardFor(r.graphic, lon, lat).catch(() => null); if (c) hit.card = c; }
+      } catch { /* hit test can fail while layers load */ }
+    }
+    this.clickHandler?.(hit);
   }
 
   /** Bangkok (the simulated area) or the whole of Thailand. */
