@@ -12,6 +12,8 @@ import { levelMetres, maxCells } from '../sim/level.ts';
 import { comparePanel } from './compare-panel.ts';
 import { enginePanel } from './engine-panel.ts';
 import { presetsSection, saveSection } from './runs-panel.ts';
+import { dataPanel } from './data-panel.ts';
+import { QUICK_RAIN, TMD_CLASSES, fieldGrid, rateFor, typicalWeight } from '../data/rain-pattern.ts';
 
 let ctx: Ctx;
 let panel: HTMLElement;
@@ -31,6 +33,7 @@ const TABS: { id: Tab; icon: string; key: Key; engineOnly?: boolean }[] = [
   { id: 'area', icon: ICONS.area, key: 'tab.area' },
   { id: 'results', icon: ICONS.chart, key: 'tab.results' },
   { id: 'compare', icon: ICONS.compare, key: 'tab.compare' },
+  { id: 'data', icon: ICONS.layers, key: 'tab.data' },
 ];
 
 let simpleRenderer: (() => HTMLElement) | null = null;
@@ -52,7 +55,7 @@ export function renderPanel() {
   const scroll = panel.scrollTop;
   const body = state.simple && simpleRenderer ? simpleRenderer()
     : state.tab === 'rain' ? rainPanel() : state.tab === 'drain' ? drainPanel() : state.tab === 'area' ? areaPanel()
-      : state.tab === 'compare' ? comparePanel(ctx) : state.tab === 'engine' ? enginePanel(ctx) : resultsPanel();
+      : state.tab === 'compare' ? comparePanel(ctx) : state.tab === 'engine' ? enginePanel(ctx) : state.tab === 'data' ? dataPanel() : resultsPanel();
   panel.replaceChildren(body);
   panel.scrollTop = scroll;
 }
@@ -114,6 +117,7 @@ function rainPanel() {
 
   return h('div', null,
     presetsSection(ctx, true),
+    quickRainSection(),
     sec(t('rain.preset'), select(t('rain.preset'), presetOpts, s.rainPreset, (id) => {
       const p = RAIN_PRESETS.find((x) => x.id === id);
       if (!p) return;
@@ -134,13 +138,46 @@ function rainPanel() {
   );
 }
 
+const Lq = (en: string, th: string) => pick({ en, th });
+let quickPattern: 'typical' | 'even' = 'typical';
+
+/** One-click rain at the Thai Meteorological Department's classes, spread where it usually rains more. */
+export function quickRainButtons(onPick: (q: (typeof QUICK_RAIN)[number], field: (lon: number, lat: number) => number) => void) {
+  const pattern = h('div', { class: 'seg full', style: 'margin-bottom:8px' },
+    ...([['typical', Lq('Where it usually rains more', 'ตามพื้นที่ที่ฝนมักตกมาก')], ['even', Lq('Same everywhere', 'เท่ากันทุกที่')]] as const).map(([v, label]) => h('button', {
+      type: 'button', 'aria-pressed': String(quickPattern === v), onclick: () => { quickPattern = v; renderPanel(); },
+    }, label)));
+  const grid = h('div', { class: 'grid2 quick' }, ...QUICK_RAIN.map((q) => {
+    const cls = TMD_CLASSES.find((c) => c.id === q.id)!;
+    const rate = rateFor(q.totalMm, q.hours, q.profile);
+    return h('button', { class: 'btn small', type: 'button', onclick: () => onPick(q, (lon, lat) => rate * (quickPattern === 'typical' ? typicalWeight(lon, lat) : 1)) },
+      h('span', { class: 'dot', style: `background:rgb(${cls.color.join(',')})` }), h('span', null, h('strong', null, pick(cls)), h('small', null, ` ${q.totalMm} ${Lq('mm in', 'มม. ใน')} ${q.hours} ${t('unit.h')}`)));
+  }));
+  return h('div', null, pattern, grid,
+    h('p', { class: 'help' }, quickPattern === 'typical'
+      ? Lq('Heavier where 2025 rain gauges (BMA, HII) caught more rain (×0.6–1.5). Classes: TMD daily rain — light up to 10 mm, moderate 10–35, heavy 35–90, very heavy over 90.', 'ฝนหนักขึ้นในพื้นที่ที่สถานีวัดฝนปี 2568 (กทม., สสน.) วัดได้มาก (×0.6–1.5) ระดับตามกรมอุตุนิยมวิทยา: เล็กน้อยไม่เกิน 10 มม. ปานกลาง 10–35 หนัก 35–90 หนักมากเกิน 90')
+      : Lq('The same amount everywhere. Classes: TMD daily rain — light up to 10 mm, moderate 10–35, heavy 35–90, very heavy over 90.', 'ปริมาณเท่ากันทุกพื้นที่ ระดับตามกรมอุตุนิยมวิทยา: เล็กน้อยไม่เกิน 10 มม. ปานกลาง 10–35 หนัก 35–90 หนักมากเกิน 90')));
+}
+
+function quickRainSection() {
+  const g = ctx.meta.coarse;
+  return sec(Lq('Ready-made rain (no drawing)', 'ฝนสำเร็จรูป (ไม่ต้องวาด)'), quickRainButtons((q, field) => {
+    const s = state.scenario;
+    const cls = TMD_CLASSES.find((c) => c.id === q.id)!;
+    s.rain = [{ id: newZoneId(), kind: 'paint', paint: { nx: g.nx, ny: g.ny, lon0: g.lon0, lat1: g.lat1, cell: g.cell, data: fieldGrid(g, field) }, rate: 1, startH: 0, durationH: q.hours, profile: q.profile, color: '#0ea5e9', label: `${pick(cls)} · ${q.totalMm} mm` }];
+    s.rainPreset = 'custom';
+    s.durationH = Math.max(6, Math.ceil(q.hours * 3));
+    scenarioChanged(true);
+  }));
+}
+
 function zoneCard(z: RainZoneDef) {
   const s = state.scenario;
   const total = h('span', { class: 'total' }, t('rain.total', { mm: fmt(totalRainMm(z)) }));
   const touch = () => { s.rainPreset = 'custom'; total.textContent = t('rain.total', { mm: fmt(totalRainMm(z)) }); emit('scenario'); };
   const name = h('input', { class: 'name', value: z.label || '', 'aria-label': 'Zone name' });
   name.addEventListener('change', () => { z.label = name.value; touch(); });
-  const where = z.kind === 'city' ? t('rain.city') : z.kind === 'districts' ? t('rain.districts', { n: z.districts?.length || 0 }) : t('rain.shape');
+  const where = z.kind === 'city' ? t('rain.city') : z.kind === 'districts' ? t('rain.districts', { n: z.districts?.length || 0 }) : z.kind === 'paint' ? Lq('Rain pattern over the map', 'รูปแบบฝนทั่วแผนที่') : t('rain.shape');
   const num = (key: Key, v: number, set: (x: number) => void) => {
     const inp = h('input', { type: 'number', min: 0, max: 240, step: 0.5, value: v });
     inp.addEventListener('change', () => { set(Math.max(0, +inp.value || 0)); touch(); });
@@ -161,7 +198,8 @@ function zoneCard(z: RainZoneDef) {
       } }, svg(ICONS.close, 15))),
     h('div', { class: 'meta' }, h('span', null, where),
       z.kind === 'districts' ? h('button', { class: 'btn small', type: 'button', onclick: () => { state.mapMode = { kind: 'zoneDistricts', zoneId: z.id }; emit('mode'); } }, t('rain.edit')) : null),
-    slider(t('rain.rate'), z.rate, 0, 200, 1, mmh, (v) => { z.rate = v; touch(); }),
+    z.kind === 'paint' ? slider(Lq('Strength', 'ความแรง'), z.rate, 0, 3, 0.05, (v) => `×${v.toFixed(2)}`, (v) => { z.rate = v; touch(); })
+      : slider(t('rain.rate'), z.rate, 0, 200, 1, mmh, (v) => { z.rate = v; touch(); }),
     h('div', { class: 'times' }, num('rain.start', z.startH, (v) => { z.startH = v; }), num('rain.length', z.durationH, (v) => { z.durationH = Math.max(0.25, v); })),
     prof,
   );

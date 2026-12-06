@@ -1,9 +1,15 @@
 // Simple mode: 1) choose districts, 2) paint the rain, 3) pick drain condition and run.
 import { h, svg, ICONS } from './dom.ts';
-import { t, type Key } from '../i18n.ts';
+import { t, pick, type Key } from '../i18n.ts';
 import { state, emit } from '../store.ts';
 import { type Ctx, districtName, fmt } from '../ctx.ts';
-import { lodPicker, renderPanel, resultsPanel, sec, setSimpleRenderer, slider } from './panels.ts';
+import { lodPicker, quickRainButtons, renderPanel, resultsPanel, sec, setSimpleRenderer, slider } from './panels.ts';
+import { observed24h } from '../data/rain-pattern.ts';
+import { toast } from './data-panel.ts';
+
+const Ls = (en: string, th: string) => pick({ en, th });
+/** Longest rain Simple mode offers (hours). */
+const MAX_RAIN_H = 72;
 import { presetsSection } from './runs-panel.ts';
 import { defaultScenario, DRAINAGE_PRESETS, RIVER_PRESETS, newZoneId, type Scenario } from '../sim/presets.ts';
 import { tooBig } from '../sim/grid.ts';
@@ -40,7 +46,7 @@ export function goStep(step: 1 | 2 | 3) {
 }
 
 /** Hours a Simple-mode run covers: the rain plus time for the water to drain away. */
-export const simpleHours = () => Math.min(48, Math.ceil(state.simpleCfg.durationH + Math.max(3, state.simpleCfg.durationH)));
+export const simpleHours = () => Math.min(MAX_RAIN_H * 2, Math.ceil(state.simpleCfg.durationH + Math.max(3, Math.min(24, state.simpleCfg.durationH))));
 
 /** The scenario a Simple-mode run uses: painted rain + three easy drain choices. */
 export function simpleScenario(): Scenario {
@@ -57,6 +63,8 @@ export function simpleScenario(): Scenario {
   const river = RIVER_PRESETS.find((r) => r.id === (cfg.river === 'high' ? 'hightide' : 'normal'))!;
   s.river = { ...river.v };
   s.riverPreset = river.id;
+  // a level measured by ThaiWater, picked on the map or in the Data tab
+  if (cfg.riverStage) { s.river.stage = cfg.riverStage.stage; s.riverPreset = 'custom'; }
   return s;
 }
 
@@ -110,7 +118,28 @@ function step2() {
   } }, t('simple.fill', { mm: b.strength }));
   const legend = `linear-gradient(90deg, ${RAIN_STOPS.map(([, r, g, bl], i) => `rgb(${r},${g},${bl}) ${(i / (RAIN_STOPS.length - 1)) * 100}%`).join(', ')})`;
   const tools = seg([{ v: 'paint', key: 'simple.paint' }, { v: 'erase', key: 'simple.erase' }, { v: 'move', key: 'simple.move' }] as const, b.tool, (v) => { b.tool = v; emit('mode'); renderPanel(); });
+  const g = ctx.meta.coarse;
+  const obsBtn = h('button', { class: 'btn small block', type: 'button', style: 'margin-top:6px' }, Ls('Last 24 h of measured rain (ThaiWater)', 'ฝนที่วัดได้ 24 ชม. ล่าสุด (ThaiWater)'));
+  obsBtn.addEventListener('click', async () => {
+    obsBtn.setAttribute('disabled', '');
+    obsBtn.textContent = Ls('Loading rain gauges…', 'กำลังโหลดข้อมูลสถานีวัดฝน…');
+    try {
+      const o = await observed24h([g.lon0, g.lat1 - g.ny * g.cell, g.lon0 + g.nx * g.cell, g.lat1]);
+      if (o.max.mm < 12) { toast(Ls(`Hardly any rain in the last 24 h (most ${fmt(o.max.mm, 1)} mm at ${pick(o.max.name)}), so there is nothing to paint.`, `แทบไม่มีฝนใน 24 ชม. ล่าสุด (มากสุด ${fmt(o.max.mm, 1)} มม. ที่ ${pick(o.max.name)}) จึงไม่มีฝนให้วาด`)); obsBtn.removeAttribute('disabled'); obsBtn.textContent = Ls('Last 24 h of measured rain (ThaiWater)', 'ฝนที่วัดได้ 24 ชม. ล่าสุด (ThaiWater)'); return; }
+      p.setField((lon, lat) => o.field(lon, lat) / 24);
+      cfg.durationH = 24; cfg.profile = 'steady';
+      toast(Ls(`Rain from ${o.gauges} gauges up to ${o.time}; most ${fmt(o.max.mm, 1)} mm. Spread over 24 h.`, `ฝนจาก ${o.gauges} สถานี ถึง ${o.time} มากสุด ${fmt(o.max.mm, 1)} มม. กระจายใน 24 ชม.`));
+      renderPanel();
+    } catch (e) {
+      obsBtn.removeAttribute('disabled');
+      obsBtn.textContent = Ls(`Could not load rain (${(e as Error).message})`, `โหลดข้อมูลฝนไม่ได้ (${(e as Error).message})`);
+    }
+  });
   return h('div', null,
+    sec(Ls('Ready-made rain (no painting)', 'ฝนสำเร็จรูป (ไม่ต้องวาด)'),
+      quickRainButtons((q, field) => { p.setField(field); cfg.durationH = q.hours; cfg.profile = q.profile; renderPanel(); }),
+      obsBtn,
+      h('p', { class: 'help' }, Ls('Covers all of Bangkok and the edges. You can still paint on top, erase or undo.', 'ครอบคลุมทั้งกรุงเทพฯ และพื้นที่รอบ ๆ ยังวาดเพิ่ม ลบ หรือย้อนกลับได้'))),
     sec(t('simple.s2title'), h('p', { class: 'help' }, t('simple.s2help')),
       h('div', { class: 'field' }, tools),
       slider(t('simple.size'), b.sizeKm, 0.5, 8, 0.5, (v) => `${v} km`, (v) => { b.sizeKm = v; }),
@@ -129,7 +158,7 @@ function step2() {
         : h('p', { class: 'note', style: 'margin-top:8px' }, t('simple.noRain')),
     ),
     sec(t('simple.howLong'),
-      slider(t('simple.howLong'), cfg.durationH, 0.5, 12, 0.5, (v) => `${v} ${t('unit.h')}`, (v) => { cfg.durationH = v; totalEl.textContent = totalText(v); }),
+      slider(t('simple.howLong'), cfg.durationH, 0.5, MAX_RAIN_H, 0.5, (v) => `${v} ${t('unit.h')}`, (v) => { cfg.durationH = v; totalEl.textContent = totalText(v); }),
       h('div', { class: 'field' }, h('div', { class: 'lbl' }, t('simple.storm')),
         seg([{ v: 'steady', key: 'rain.steady' }, { v: 'peak', key: 'rain.peak' }] as const, cfg.profile, (v) => { cfg.profile = v; renderPanel(); })),
       totalEl,
@@ -158,7 +187,10 @@ function step3() {
       h('div', { class: 'field' }, h('div', { class: 'lbl' }, t('simple.pumps')),
         seg([{ v: 'ok', key: 'simple.pumpsOk' }, { v: 'some', key: 'simple.pumpsSome' }] as const, cfg.pumps, (v) => { cfg.pumps = v; renderPanel(); })),
       h('div', { class: 'field' }, h('div', { class: 'lbl' }, t('simple.river')),
-        seg([{ v: 'normal', key: 'simple.riverNormal' }, { v: 'high', key: 'simple.riverHigh' }] as const, cfg.river, (v) => { cfg.river = v; renderPanel(); })),
+        cfg.riverStage
+          ? h('div', { class: 'chips' }, h('span', { class: 'chip', 'aria-pressed': 'true' }, Ls(`Measured: ${fmt(cfg.riverStage.stage, 2)} m (${cfg.riverStage.label})`, `วัดจริง: ${fmt(cfg.riverStage.stage, 2)} ม. (${cfg.riverStage.label})`),
+            h('button', { class: 'x', type: 'button', 'aria-label': 'remove', onclick: () => { cfg.riverStage = null; renderPanel(); } }, svg(ICONS.close, 12))))
+          : seg([{ v: 'normal', key: 'simple.riverNormal' }, { v: 'high', key: 'simple.riverHigh' }] as const, cfg.river, (v) => { cfg.river = v; renderPanel(); })),
       h('button', { class: `btn ${running ? 'danger' : 'primary'} block`, type: 'button', style: 'height:42px;font-size:14px', onclick: () => (running ? ctx.client.cancel() : ctx.run()) },
         svg(running ? ICONS.stop : ICONS.run, 15), t(running ? 'tl.stop' : 'simple.run')),
     ),

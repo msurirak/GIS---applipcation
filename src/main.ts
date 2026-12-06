@@ -18,6 +18,8 @@ import type { Ctx } from './ctx.ts';
 import { loadSavedList, onSavedChange } from './saved.ts';
 import type { RunFileData, RunFileHeader } from './sim/runfile.ts';
 import { districtName, fmt } from './ctx.ts';
+import { initPins, refreshPinsSoon, rerenderPins } from './ui/pins.ts';
+import { initDataPanel } from './ui/data-panel.ts';
 
 // ---------------------------------------------------------------- theme + language (before anything renders)
 function applyTheme() {
@@ -127,6 +129,8 @@ async function boot() {
   initPanels(ctx);
   initTimeline(ctx);
   initOverlays(ctx);
+  initPins(ctx);
+  initDataPanel(ctx);
   maps.renderZones(state.scenario.rain);
   maps.renderInfra();
   maps.setLayers();
@@ -198,7 +202,7 @@ async function boot() {
   on('mode', () => { renderModeHint(); renderSelection(); maps.setLayers(); applyCompare(maps); if (!state.simple && (state.tab === 'drain' || state.tab === 'rain' || state.tab === 'area')) renderPanel(); });
   on('layers', () => { maps.setLayers(); renderLayers(); maps.renderFlow(client.result, state.frame); if (state.tab === 'engine') renderPanel(); });
   on('overlay', () => { drawFlood(); renderLegend(); updateTimeline(); if (state.tab === 'engine' && !state.simple) renderPanel(); });
-  on('frame', () => { drawFlood(); updateTimeline(); renderRealCard(); refreshInspectorLater(); maps.renderFlow(client.result, state.frame); if (!state.playing && !client.status.running && state.tab === 'engine' && !state.simple) renderPanel(); });
+  on('frame', () => { drawFlood(); updateTimeline(); renderRealCard(); refreshInspectorLater(); refreshPinsSoon(); maps.renderFlow(client.result, state.frame); if (!state.playing && !client.status.running && state.tab === 'engine' && !state.simple) renderPanel(); });
 
   let rafPending = false;
   function drawFlood() {
@@ -210,6 +214,7 @@ async function boot() {
   function refreshInspectorLater() { clearTimeout(inspTimer); }
 
   client.on('status', () => { updateTimeline(); });
+  client.on('done', refreshPinsSoon);
   client.on('start', () => { state.frame = 0; clearRealOverride(); renderLegend(); drawFlood(); maps.zonesOutlineOnly = true; maps.renderZones(state.scenario.rain); maps.renderLevelBoxes(client.result); if (state.simple) applySimpleStep(); });
   let lastPanel = 0;
   client.on('frame', () => {
@@ -312,6 +317,7 @@ async function boot() {
       renderTabs(); renderPanel(); buildTimeline(); renderLegend(); renderLayers(); renderModeHint(); renderRealCard();
       maps.styleDistricts();
       hideInspector();
+      rerenderPins();
     });
   }
   $('#themeBtn').addEventListener('click', () => {
@@ -341,6 +347,10 @@ async function boot() {
   $('#loading').classList.add('hide');
   // expose for debugging in the browser console
   (window as unknown as Record<string, unknown>).bfs = { state, client, maps, painter, goStep, ctx, showInspector, setMode };
+  // ?layers=twLevels,bmaPumps switches data layers on from the address (handy for sharing a view)
+  const want = new URLSearchParams(location.search).get('layers');
+  if (want) for (const k of want.split(',')) { if (k) { state.extra[k] = true; maps.extra.setVisible(k as never, true); } }
+  if (new URLSearchParams(location.search).get('view') === 'thailand') maps.zoomTo('thailand');
 }
 
 boot().catch((err) => {
