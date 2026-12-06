@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "data": "node scripts/build-data.mjs",
     "test:engine": "node scripts/test-engine.mjs",
+    "test:gpu": "node scripts/test-gpu.mjs",
     "typecheck": "tsc --noEmit",
     "presets": "node scripts/make-presets.mjs",
     "pumps": "node scripts/build-thailand-pumps.mjs"
@@ -17,6 +18,7 @@
     "@arcgis/core": "5.2.9"
   },
   "devDependencies": {
+    "@webgpu/types": "0.1.74",
     "geotiff": "3.0.5",
     "puppeteer-core": "25.19.0",
     "typescript": "7.0.2",

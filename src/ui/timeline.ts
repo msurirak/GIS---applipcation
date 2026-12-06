@@ -67,7 +67,7 @@ export function update() {
     st.phase === 'loading' ? t('tl.loading')
       : st.phase === 'opening' ? t('tl.opening')
       : st.phase === 'running' ? t('tl.running', { p })
-          : st.phase === 'done' ? t('tl.done', { s: (st.elapsed / 1000).toFixed(1) })
+          : st.phase === 'done' ? (r?.name ? t('tl.done', { s: (st.elapsed / 1000).toFixed(1) }) : t('tl.doneOn', { s: (st.elapsed / 1000).toFixed(1), engine: t(ctx.client.engine === 'gpu' ? 'eng.gpu' : 'eng.cpu') }))
             : st.phase === 'cancelled' ? t('tl.cancelled')
               : st.phase === 'error' ? t('tl.error', { msg: st.message || '' })
                 : t('tl.idle');
