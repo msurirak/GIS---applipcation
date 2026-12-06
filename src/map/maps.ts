@@ -287,7 +287,7 @@ export class Maps {
     this.canalData = { river, named };
     for (const [id, poly] of this.districtPolys) {
       const c = poly.centroid;
-      this.centroids.set(id, c ? [c.longitude ?? c.x, c.latitude ?? c.y] : [poly.extent!.center.longitude, poly.extent!.center.latitude]);
+      this.centroids.set(id, c ? [c.longitude ?? c.x ?? 0, c.latitude ?? c.y ?? 0] : [poly.extent!.center.longitude, poly.extent!.center.latitude]);
     }
     const outlets = this.meta.pumps.map((p) => [p.lon, p.lat]);
     const flow: GeoFeature[] = [];
