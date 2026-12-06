@@ -36,7 +36,7 @@ The app then uses Esri's vector basemap styles instead.
 
 ## How to use
 
-The header switches between **Simple**, **Pro** and **Engine** mode.
+The header switches between **Simple**, **Pro**, **Engine** and **Terrain** mode.
 
 **Live site:** https://bangkok-flood-simulator.vercel.app (built by Vercel from this repository on every push to `main`).
 
@@ -71,6 +71,7 @@ Full list of sources, fields, gaps and limitations: [docs/data-sources.md](docs/
 - **Results → Save this run** keeps the whole run in the browser (IndexedDB). **Compare tab:** pick a run and a district for A and B (same run or different runs: the one on screen, saved runs or ready-made results); it shows both over time, a side-by-side table (flooded share, depth, rain, canal fill, pumping, ground height, storage and pumping per km², drains…) and a ranked list of *why* one flooded more. Saved runs can be shown again, renamed, downloaded as a `.bfsrun` file and uploaded on another computer.
 - **Ready-made results (Sept 2026):** the September 2026 replay already simulated for the whole city (180 m) and for every district named in the reports, in eight groups at 30 m. They open in a few seconds (`public/presets/`, made with `npm run presets`).
 - **Engine mode:** everything in Pro mode plus an *Engine* tab and the height map: the 30 m model ground (with canals, ponds, river and flood walls marked, and the simulation cells drawn as a grid when zoomed in) with the water on top. While it runs, the tab shows the time step, wet cells and deepest flow per level, the full water balance (rain, soaked, drains, pumped, overflow, edges, on the ground, in canals, balance error), every district's canal store (fill, inflow, pumping, overflow) and the biggest flows between districts. Clicking the map also shows the model cell, its water level and the raw height data.
+- **Terrain mode:** the ground of all of Thailand coloured by height above sea level, with hill shading and place names. The colours fit what is on screen, or use a fixed range (low land −1–20 m, plains 0–200 m, the whole country 0–2,600 m, or your own). An optional tint paints land at or below a chosen height in blue (a height comparison only, not a flood forecast). Clicking the map shows the height there, the lowest and highest ground within 2 km and nearby measurements, and the card can be pinned. Heights come from the open [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (Mapzen; in Thailand mainly SRTM from 2000), decoded in the browser; they include trees and buildings, so on flat land they can be several metres off.
 - Click anywhere on the map for the values at that exact 30 m spot: water now, deepest, ground height, when it started flooding, how long it was under water, the main cause and which level it was simulated on, plus the district's rain, canal fill and pumping. The header also has English/Thai and light/dark switches.
 - The legend says which levels are on screen. Water is always drawn on the 30 m ground: zoomed out each screen pixel averages several 30 m pixels, zoomed in the ground is blended between pixels so shorelines are smooth.
 
