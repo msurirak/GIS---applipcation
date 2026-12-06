@@ -76,10 +76,10 @@ export function renderLegend() {
 export function renderTerrainLegend() {
   const el = document.getElementById('terrainLegend');
   if (!el) return;
-  const on = !!ctx?.maps?.leftTerrain;
+  const on = !!ctx?.maps?.terrainShown;
   el.hidden = !on;
   if (!on) return;
-  const tr = ctx.maps.terrain, s = tr.shown, w = tr.settings.water;
+  const tr = ctx.maps.activeTerrain, s = tr.shown, w = tr.settings.water;
   const sw = (css: string) => h('span', { class: 'sw', style: `background:${css}` });
   const k = (v: number) => (v >= 1000 ? fmt(v) : String(v));
   let body: Node[];
@@ -351,7 +351,7 @@ export function showInspector(hit: MapHit) {
       };
     }), () => [] as CardRow[]);
     // in Terrain mode, the height of the ground from the left map too
-    const ground = (ctx.maps.leftTerrain ? ctx.maps.terrain.heightAt(hit.lon, hit.lat) : Promise.resolve(null)).then((z) => (z === null ? [] : [{ k: Lx('Ground height (left map)', 'ความสูงพื้นดิน (แผนที่ซ้าย)'), v: `${fmt(z, Math.abs(z) < 10 ? 1 : 0)} m`, tag: 'observed' as const }]), () => [] as CardRow[]);
+    const ground = (ctx.maps.terrainShown ? ctx.maps.terrain.heightAt(hit.lon, hit.lat) : Promise.resolve(null)).then((z) => (z === null ? [] : [{ k: Lx('Ground height (terrain)', 'ความสูงพื้นดิน (ภูมิประเทศ)'), v: `${fmt(z, Math.abs(z) < 10 ? 1 : 0)} m`, tag: 'observed' as const }]), () => [] as CardRow[]);
     evidence = Promise.all([ground, ev, near, gis]).then(([z, a, b, c]) => [...z, ...a, ...b, ...c]);
     if (r && r.frames.length) {
       const f = r.frames[Math.min(state.frame, r.frames.length - 1)];
