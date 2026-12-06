@@ -13,7 +13,7 @@ import type { MapHit } from '../map/maps.ts';
 import { timeLabel } from './timeline.ts';
 import { renderPanel } from './panels.ts';
 import { EXTRA_GROUPS, type CardRow, type InfoCard } from '../map/extra-layers.ts';
-import { addPin, rowsEl } from './pins.ts';
+import { addPin, moreEl, rowsEl } from './pins.ts';
 import { floodRecurrence, hasGistda } from '../data/live.ts';
 
 const Lx = (en: string, th: string) => pick({ en, th });
@@ -161,6 +161,7 @@ function showCard(card: InfoCard, hit: MapHit) {
     h('button', { class: 'close', type: 'button', 'aria-label': 'Close', onclick: hideInspector }, svg(ICONS.close, 14)),
     h('h4', null, card.title),
     rowsEl(card.rows),
+    ...(card.more?.length ? [moreEl(card.more)!] : []),
     ...(card.note ? [h('p', { class: 'note', style: 'margin:8px 0 0' }, card.note)] : []),
     h('div', { class: 'actions' }, pinButton(card), ...(card.action ? [h('button', { class: 'btn small primary', type: 'button', onclick: () => { card.action!.run(); hideInspector(); } }, card.action.label)] : [])),
     h('div', { class: 'src' }, card.source, card.link ? [' · ', h('a', { href: card.link.href, target: '_blank', rel: 'noopener' }, card.link.text)] : null),

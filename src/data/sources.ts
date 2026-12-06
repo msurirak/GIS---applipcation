@@ -17,8 +17,6 @@ export const BMA_TRAFFY = 'https://cpudgiportal.bangkok.go.th/arcgis/rest/servic
 
 /** OpenStreetMap waterways for Asia, published by Esri (rivers, canals, drains, streams). */
 export const OSM_WATERWAYS = 'https://services-ap1.arcgis.com/iA7fZQOnjY9D67Zx/arcgis/rest/services/OSM_AS_Waterways/FeatureServer/0';
-/** Public Overpass servers, tried in turn, for OpenStreetMap pumping stations across Thailand. */
-export const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
 
 /** ThaiWater (Hydro-Informatics Institute) public API: nationwide telemetered water levels and rain. */
 export const THAIWATER = 'https://api-v3.thaiwater.net/api/v1/thaiwater30';
