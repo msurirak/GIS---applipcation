@@ -1,0 +1,51 @@
+# Builds the whole-Thailand flood model (public/sim/th/) from Copernicus elevation data and commits it to
+# the branch it ran on. Runs when the build script changes on the thailand-model branch, or by hand.
+# Takes about 30 minutes; downloads (~2 GB) are cached between runs.
+name: Build Thailand model
+
+on:
+  push:
+    branches: [thailand-model]
+    paths:
+      - scripts/build-thailand.mjs
+      - src/sim/level.ts
+      - src/sim/pack.ts
+      - .github/workflows/build-thailand.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-thailand-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - uses: actions/cache@v4
+        with:
+          path: data/th
+          key: thailand-downloads-v1
+      - name: Build the model
+        run: |
+          set -o pipefail
+          mkdir -p public/sim/th
+          node --max-old-space-size=8000 scripts/build-thailand.mjs 2>&1 | tee public/sim/th/build-log.txt
+      - name: Commit the model files (and the build log, even if the build failed)
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/sim/th
+          git diff --cached --quiet && exit 0
+          git commit -m "Thailand model files (built by GitHub Actions run ${{ github.run_id }})"
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
