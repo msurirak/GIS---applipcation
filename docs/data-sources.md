@@ -137,6 +137,21 @@ Checked again on 7 Dec 2026:
 - The energy ministry's solar water-pump lists need a login.
 - Phitsanulok's drainage-canal pump list (`mapsub`) is a scanned PDF.
 
+### How the flood model uses them (Thailand mode)
+
+The country model (Thailand mode) uses every station in this list that is meant to drain flood water and has
+an exact position. That covers drainage stations, mobile units (where an exact position is listed), pumping
+gates and the RID's mixed-use buildings in Samut Sakhon.
+
+Each one takes new flood water from the cell it stands in (country cells, and fine-area cells when a fine area
+runs). It pumps at its listed rate. Where no rate is listed it uses a typical rate worked out from the listed
+ones: the median listed drainage rate (3 m³/s on 7 December 2026) for stations, and the lowest quarter for
+mobile units. Both values are shown in the panel.
+
+Irrigation, water-supply and unknown-use stations, and stations with only a subdistrict, district or province
+position, stay on the map but do not drain. The pumped water leaves the model; it is not added back to the
+river downstream.
+
 ## 3. Sources checked that the app cannot read
 
 | Source | Status on 6 Dec 2026 | What the app does instead |
