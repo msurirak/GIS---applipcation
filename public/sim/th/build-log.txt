@@ -1,0 +1,18 @@
+[66 s] 90 m ground: 10080 x 19080
+[112 s] drainage: 126679665 pixels ordered
+[127 s] Mekong at Chiang Saen: 19182 km2 drain to it on the map; 169818 km2 added from beyond
+[142 s] rivers cut in: 549012 pixels
+[144 s] rivers flowing in: 23, 14224 m3/s on average
+[165 s] country level: 336 x 636 cells, 88847 in the model area
+[165 s] flood-prone land: 23759 km2
+[165 s] patches: 108,282 2581 km2; 138,300 1777 km2; 104,178 1370 km2; 128,280 1340 km2; 116,260 1138 km2; 108,216 1021 km2; 158,296 837 km2; 108,302 726 km2
+[178 s] patch p1 Phra Nakhon Si Ayutthaya Province / จังหวัดพระนครศรีอยุธยา: 4.1 MB; 1543896 km2 flows in, biggest river 117986 km2, 20298 river pixels
+[187 s] patch p2 Chachoengsao Province / จังหวัดฉะเชิงเทรา: 4.0 MB; 81906 km2 flows in, biggest river 25474 km2, 915 river pixels
+[202 s] patch p3 Phitsanulok Province / จังหวัดพิษณุโลก: 4.2 MB; 510198 km2 flows in, biggest river 40694 km2, 7162 river pixels
+[207 s] patch p4 Phra Nakhon Si Ayutthaya Province / จังหวัดพระนครศรีอยุธยา: 4.2 MB; 1464842 km2 flows in, biggest river 117905 km2, 5927 river pixels
+[212 s] patch p5 Sing Buri Province / จังหวัดสิงห์บุรี: 4.1 MB; 430071 km2 flows in, biggest river 117952 km2, 37915 river pixels
+[221 s] patch p6 Nakhon Sawan Province / จังหวัดนครสวรรค์: 4.0 MB; 322622 km2 flows in, biggest river 188914 km2, 82454 river pixels
+[229 s] patch p7 Prachin Buri Province / จังหวัดปราจีนบุรี: 4.3 MB; 32769 km2 flows in, biggest river 12737 km2, 4843 river pixels
+[234 s] patch p8 Nakhon Pathom Province / จังหวัดนครปฐม: 3.8 MB; 1407953 km2 flows in, biggest river 620619 km2, 21615 river pixels
+[236 s] country.bin 8.2 MB
+[236 s] done
