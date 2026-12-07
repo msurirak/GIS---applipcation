@@ -33,11 +33,14 @@ export class RoadIndex {
           L += (d === 1 ? dx : d === nx ? dy : diag) / 2;
         }
         this.len[k] = L;
+        // where roads cross, the pixel belongs to the road at ground level, then to the bigger road
         const p = f.pix[k], have = this.at[p];
-        if (!have || cls < f.roadClass[f.wayRoad[this.way[have - 1]]] || ((f.wayFlags[w] & WAY_BRIDGE) === 0 && (f.wayFlags[this.way[have - 1]] & WAY_BRIDGE) !== 0)) this.at[p] = k + 1;
+        if (!have || this.rank(w) < this.rank(this.way[have - 1])) this.at[p] = k + 1;
       }
     }
   }
+  /** lower = shown first: roads at ground level before bridges, then by class */
+  rank(w: number) { return ((this.f.wayFlags[w] & WAY_BRIDGE) !== 0 ? 16 : 0) + this.f.roadClass[this.f.wayRoad[w]]; }
   cls(k: number) { return this.f.roadClass[this.f.wayRoad[this.way[k]]]; }
   bridge(k: number) { return (this.f.wayFlags[this.way[k]] & WAY_BRIDGE) !== 0; }
   tunnel(k: number) { return (this.f.wayFlags[this.way[k]] & WAY_TUNNEL) !== 0; }
@@ -80,14 +83,19 @@ export function paintRoads(run: RenderRun, idx: RoadIndex, frame: number | 'max'
   const minStatus = scale < 0.34 ? 3 : scale < 0.7 ? 2 : 1;
   const rank = new Uint8Array(width * height);
   const dot = (x: number, y: number, r: number, st: number) => {
-    const c = ROAD_STATUS[st].colour;
+    const c = ROAD_STATUS[st].colour, round = r >= 1.5, r2 = (r + 0.25) * (r + 0.25);
     const xa = Math.max(0, Math.floor(x - r)), xb = Math.min(width - 1, Math.floor(x + r)), ya = Math.max(0, Math.floor(y - r)), yb = Math.min(height - 1, Math.floor(y + r));
     for (let yy = ya; yy <= yb; yy++) for (let xx = xa; xx <= xb; xx++) {
+      if (round && (xx + 0.5 - x) ** 2 + (yy + 0.5 - y) ** 2 > r2) continue;
       const o = yy * width + xx;
       if (rank[o] > st) continue;
       rank[o] = st;
       data[o * 4] = c[0]; data[o * 4 + 1] = c[1]; data[o * 4 + 2] = c[2]; data[o * 4 + 3] = 255;
     }
+  };
+  const line = (ax: number, ay: number, bx: number, by: number, r: number, st: number) => {
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / Math.max(0.5, r * 0.7)));
+    for (let j = 0; j <= n; j++) dot(ax + ((bx - ax) * j) / n, ay + ((by - ay) * j) / n, r, st);
   };
   const x0 = view.kind === 'native' ? view.x0 : Math.floor((view.lon0 - F.lon0) / F.cell) - 1;
   const x1 = view.kind === 'native' ? view.x1 : Math.ceil((view.lon1 - F.lon0) / F.cell) + 1;
@@ -97,23 +105,24 @@ export function paintRoads(run: RenderRun, idx: RoadIndex, frame: number | 'max'
   for (let w = 0; w < f.wayOff.length; w++) {
     const o = f.wayOff[w], end = o + f.wayLen[w], cls = f.roadClass[f.wayRoad[w]];
     if (scale < 0.34 && cls > 3) continue;
-    const r = Math.max(0.5, Math.min(6, (cls <= 2 ? 0.55 : cls <= 4 ? 0.4 : 0.3) * scale));
+    const r = Math.max(0.5, Math.min(6, (cls <= 2 ? 0.3 : cls <= 4 ? 0.22 : 0.16) * scale));
+    let any = false;
     for (let k = o; k < end; k++) {
       const p = f.pix[k], px = p % F.nx, py = (p / F.nx) | 0;
       if (px < x0 - 1 || px > x1 || py < y0 - 1 || py > y1) { status[k] = 0; continue; }
       status[k] = roadStatus(depthOn(run, idx, fields, k));
+      if (status[k] >= minStatus) any = true;
     }
+    if (!any) continue;
+    // each flooded pixel is the stretch of road from halfway to the previous pixel to halfway to the next
+    const X = (k: number) => toX(f.pix[k] % F.nx), Y = (k: number) => toY((f.pix[k] / F.nx) | 0);
     for (let k = o; k < end; k++) {
       const st = status[k];
       if (st < minStatus) continue;
-      const p = f.pix[k], ax = toX(p % F.nx), ay = toY((p / F.nx) | 0);
-      dot(ax, ay, r, st);
-      if (k + 1 < end && status[k + 1] >= minStatus) {
-        const q = f.pix[k + 1], bx = toX(q % F.nx), by = toY((q / F.nx) | 0);
-        const n = Math.ceil(Math.hypot(bx - ax, by - ay) / Math.max(0.5, r));
-        const s2 = Math.min(st, status[k + 1]);
-        for (let j = 1; j < n; j++) dot(ax + ((bx - ax) * j) / n, ay + ((by - ay) * j) / n, r, s2);
-      }
+      const ax = X(k), ay = Y(k);
+      if (k > o) line((X(k - 1) + ax) / 2, (Y(k - 1) + ay) / 2, ax, ay, r, st);
+      if (k + 1 < end) line(ax, ay, (X(k + 1) + ax) / 2, (Y(k + 1) + ay) / 2, r, st);
+      if (k === o && k + 1 >= end) dot(ax, ay, r, st);
     }
   }
 }
@@ -150,7 +159,8 @@ export function roadStats(run: RenderRun, idx: RoadIndex, frame: number | 'max',
   // main roads first, then by how much of them is cut off
   const roads = [...per.values()]
     .map((r) => { const p = f.pix[r.at]; return { id: r.id, deepest: Math.round(r.deepest * 100), km15: r.km15, km30: r.km30, cls: r.cls, lon: F.lon0 + ((p % F.nx) + 0.5) * F.cell, lat: F.lat1 - (((p / F.nx) | 0) + 0.5) * F.cell }; })
-    .sort((a, b) => (b.km30 > 0.2 ? 1 : 0) - (a.km30 > 0.2 ? 1 : 0) || Math.min(a.cls, 4) - Math.min(b.cls, 4) || b.km30 - a.km30 || b.km15 - a.km15)
+    // main roads with a real stretch closed to cars first, then everything by the length closed to cars
+    .sort((a, b) => Number(b.cls <= 3 && b.km30 >= 0.5) - Number(a.cls <= 3 && a.km30 >= 0.5) || b.km30 - a.km30 || b.km15 - a.km15)
     .slice(0, top);
   return { km, mainKm, roads };
 }
@@ -166,7 +176,8 @@ export function roadAt(run: RenderRun, idx: RoadIndex, frame: number, px: number
     if (x < 0 || y < 0 || x >= F.nx || y >= F.ny) continue;
     const k = idx.at[y * F.nx + x] - 1;
     if (k < 0) continue;
-    if (best < 0 || idx.cls(k) < idx.cls(best) || (dx === 0 && dy === 0 && idx.cls(k) === idx.cls(best))) best = k;
+    const a = idx.rank(idx.way[k]), b = best < 0 ? 99 : idx.rank(idx.way[best]);
+    if (a < b || (a === b && dx === 0 && dy === 0)) best = k;
   }
   if (best < 0) return null;
   const k = best, p = idx.f.pix[k];
