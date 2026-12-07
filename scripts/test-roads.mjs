@@ -10,6 +10,8 @@ import { RAIN_PRESETS, defaultScenario } from '../src/sim/presets.ts';
 import { markRaised, parseRoads, roadStatus, withRoads, ROAD_CLASSES, ROAD_STATUS } from '../src/sim/roads.ts';
 import { buildLevel, cityGeom } from '../src/sim/level.ts';
 import { districtSigma } from '../src/sim/scenario.ts';
+import { displayGround, RenderRun } from '../src/render/flood-render.ts';
+import { paintRoads, raisedGround, roadAt, RoadIndex, roadStats } from '../src/render/road-render.ts';
 
 const SIM = path.resolve(import.meta.dirname, '..', 'public', 'sim');
 const gunzip = (f) => { const b = fs.readFileSync(f); const r = b[0] === 0x1f && b[1] === 0x8b ? zlib.gunzipSync(b) : b; return r.buffer.slice(r.byteOffset, r.byteOffset + r.byteLength); };
@@ -82,10 +84,51 @@ function storm(roadBanks) {
       km[roadStatus(Math.max(0, lvl[i] - surf))] += meta.fine.dx / 1000;
     }
   }
+  if (roadBanks) renderCheck(sim);
   console.log(`${roadBanks ? 'with raised roads' : 'bare ground      '}: ${(performance.now() - t).toFixed(0)} ms, flooded ${info.floodedKm2.toFixed(1)} km2, mass error ${(err * 100).toFixed(4)}%, roads km by status ${km.map((v) => v.toFixed(0)).join(' / ')}`);
   check(Math.abs(err) < 1e-4, `water balance off by ${(err * 100).toFixed(4)}% (${roadBanks ? 'roads' : 'bare'})`);
   return info.floodedKm2;
 }
+/** The render worker's road code on the last moment of a run: figures, drawing time, the road card. */
+function renderCheck(sim) {
+  const F = meta.fine;
+  const fd = { nx: F.nx, ny: F.ny, lon0: F.lon0, lat1: F.lat1, cell: F.cell, z: fine.z, w: fine.w, d: fine.d };
+  const feed = { type: 'roads', pix: net.pix, z: net.z, raised: net.raised, wayOff: net.wayOff, wayLen: net.wayLen, wayFlags: net.wayFlags, wayRoad: net.wayRoad, roadClass: Uint8Array.from(net.roads, (r) => r[3]) };
+  let t = performance.now();
+  const idx = new RoadIndex(feed, F.nx, F.ny, F.dx, F.dy);
+  const bank = raisedGround(displayGround(fd), idx);
+  const info = sim.info();
+  const run = new RenderRun(fd, bank, sim.levels.map((l, i) => ({ info: info[i], sEta: l.sEta, sN: l.sN })), sim.scenario.river.dikeCrest, []);
+  run.frames[0] = sim.snapshot().stats.map((x) => x.level);
+  const tIdx = performance.now() - t;
+  t = performance.now();
+  const st = roadStats(run, idx, 0);
+  const tStats = performance.now() - t;
+  const total = st.km.reduce((a, b) => a + b, 0);
+  console.log(`  render worker: index ${tIdx.toFixed(0)} ms, figures ${tStats.toFixed(0)} ms; ${total.toFixed(0)} km of road, km by status ${st.km.map((v) => v.toFixed(1)).join(' / ')}, ${st.roads.length} roads listed`);
+  check(Math.abs(total - net.pix.length * F.dx / 1000) / total < 0.5, 'road length in the figures is far from the pixel count');
+  const name = (id) => net.roads[id][1] || net.roads[id][0] || net.roads[id][2] || '(no name)';
+  for (const r of st.roads.slice(0, 6)) console.log(`    ${name(r.id)} [${ROAD_CLASSES[r.cls]}]: deepest ${r.deepest} cm, ${r.km30.toFixed(2)} km >= 30 cm, ${r.km15.toFixed(2)} km >= 15 cm at ${r.lon.toFixed(4)}, ${r.lat.toFixed(4)}`);
+  // drawing: whole city zoomed out, and a 2 km window zoomed in
+  for (const view of [{ kind: 'native', x0: 0, y0: 0, x1: F.nx, y1: F.ny, k: 3 }, { kind: 'native', x0: 0, y0: 0, x1: F.nx, y1: F.ny, k: 1 }, { kind: 'magnified', lon0: 100.52, lon1: 100.54, latN: 13.76, latS: 13.74, width: 900, height: 900 }]) {
+    const w = view.kind === 'native' ? Math.ceil((view.x1 - view.x0) / view.k) : view.width, h = view.kind === 'native' ? Math.ceil((view.y1 - view.y0) / view.k) : view.height;
+    const data = new Uint8ClampedArray(w * h * 4);
+    t = performance.now();
+    paintRoads(run, idx, 0, data, w, h, view);
+    let painted = 0;
+    for (let o = 3; o < data.length; o += 4) if (data[o]) painted++;
+    console.log(`  paint ${view.kind}${view.k ? ` k=${view.k}` : ''} ${w}x${h}: ${(performance.now() - t).toFixed(0)} ms, ${painted} pixels`);
+  }
+  // the card for a raised main road pixel
+  const k = net.raised.findIndex((v, i) => v && net.roads[net.wayRoad[0]] && i > 0);
+  if (k > 0) {
+    const p = net.pix[k];
+    const rp = roadAt(run, idx, 0, p % F.nx, Math.floor(p / F.nx), fine.z);
+    console.log('  road card:', JSON.stringify(rp));
+    check(rp && rp.raised && rp.surface > rp.ground, 'road card of a raised road does not show it raised');
+  }
+}
+
 const a = storm(false), b = storm(true);
 console.log(`flooded area with roads / without: ${(b / Math.max(1e-9, a)).toFixed(3)}`);
 check(b > 0 && a > 0, 'no flooding in the test storm');
