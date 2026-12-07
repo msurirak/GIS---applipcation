@@ -35,6 +35,9 @@ export interface RoadNet extends RoadLines {
   roads: [string, string, string, number][];
   /** per piece of road: road, flags (WAY_BRIDGE, WAY_TUNNEL), first sample, number of samples */
   wayRoad: Int32Array; wayFlags: Uint8Array;
+  /** per sample: how far the road stands above the ground the build measured against (5 cm steps); files
+   *  built before this field hold only z, and the height above the model ground is used instead */
+  up: Uint8Array | null;
   osmDate: string; built: string;
 }
 /** What the page keeps about the roads (no per-pixel arrays). */
@@ -60,7 +63,7 @@ export function parseRoads(buf: ArrayBuffer): RoadNet {
   }
   return {
     grid: m.grid, roads: m.roads, wayRoad: a.wayRoad as Int32Array, wayFlags: a.wayFlags as Uint8Array, wayOff, wayLen, pix,
-    z: a.z as Int32Array, raised: new Uint8Array(total), osmDate: m.osmDate, built: m.built,
+    z: a.z as Int32Array, up: (a.up as Uint8Array) ?? null, raised: new Uint8Array(total), osmDate: m.osmDate, built: m.built,
   };
 }
 
@@ -74,7 +77,8 @@ export function markRaised(net: RoadNet, fine: Fine): number {
     const o = net.wayOff[w], open = !(net.wayFlags[w] & (WAY_BRIDGE | WAY_TUNNEL));
     for (let k = o; k < o + net.wayLen[w]; k++) {
       const p = net.pix[k];
-      const up = open && !isWater(fine.w[p]) && net.z[k] - fine.z[p] >= RAISE_MIN * 100 - 0.5;
+      const above = net.up ? net.up[k] * 5 : net.z[k] - fine.z[p];
+      const up = open && !isWater(fine.w[p]) && above >= RAISE_MIN * 100 - 0.5;
       net.raised[k] = up ? 1 : 0;
       if (up) n++;
     }

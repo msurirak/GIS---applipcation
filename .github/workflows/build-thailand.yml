@@ -1,15 +1,17 @@
-# Builds the whole-Thailand flood model (public/sim/th/) from Copernicus elevation data and commits it to
-# the branch it ran on. Runs when the build script changes on the thailand-model branch, or by hand.
-# Takes about 30 minutes; downloads (~2 GB) are cached between runs.
+# Builds the whole-Thailand flood model (public/sim/th/) from Copernicus elevation data and OpenStreetMap roads
+# and commits it to the branch it ran on. Runs when the build changes on the thailand-model or roads-thailand
+# branch, or by hand. Takes about 30 minutes; downloads (~2 GB) are cached between runs.
 name: Build Thailand model
 
 on:
   push:
-    branches: [thailand-model]
+    branches: [thailand-model, roads-thailand]
     paths:
       - scripts/build-thailand.mjs
+      - scripts/lib/**
       - src/sim/level.ts
       - src/sim/pack.ts
+      - src/sim/roads.ts
       - .github/workflows/build-thailand.yml
   workflow_dispatch:
 
@@ -34,6 +36,19 @@ jobs:
         with:
           path: data/th
           key: thailand-downloads-v1
+      - name: Install osmium-tool
+        run: sudo apt-get update -q && sudo apt-get install -y -q osmium-tool
+      # the OpenStreetMap extract is kept for a week, so repeated builds do not download it again
+      - id: week
+        run: echo "w=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: data/osm/thailand-latest.osm.pbf
+          key: osm-thailand-${{ steps.week.outputs.w }}
+      - name: Download the OpenStreetMap extract (Geofabrik)
+        run: |
+          mkdir -p data/osm
+          [ -s data/osm/thailand-latest.osm.pbf ] || curl -fL --retry 6 --retry-delay 20 --retry-all-errors -A "bangkok-flood-simulator data build (github.com/msurirak/GIS---applipcation)" -o data/osm/thailand-latest.osm.pbf https://download.geofabrik.de/asia/thailand-latest.osm.pbf
       - name: Build the model
         run: |
           set -o pipefail

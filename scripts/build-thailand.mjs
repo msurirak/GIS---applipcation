@@ -12,8 +12,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { buildLevel, NO_DATA } from '../src/sim/level.ts';
-import { W_SEA, W_POND } from '../src/sim/terrain.ts';
+import { buildLevel, NO_DATA, roadWeirs } from '../src/sim/level.ts';
+import { W_SEA, W_POND, W_RIVER } from '../src/sim/terrain.ts';
+import { MEASURED_CLASSES, WAY_BRIDGE, WAY_TUNNEL } from '../src/sim/roads.ts';
+import { lowGround, osmRoads, packRoads, roadLog, roadsIn, roadsOnGrid, splitWays } from './lib/roads.mjs';
 import { rasterizeRings } from '../src/sim/engine.ts';
 import { encodePack } from '../src/sim/pack.ts';
 
@@ -25,6 +27,21 @@ if (!process.env.TH_SELFTEST) for (const f of fs.readdirSync(OUT)) if (/^patch-.
 fs.mkdirSync(CACHE, { recursive: true });
 const t0 = Date.now();
 const log = (...a) => console.log(`[${((Date.now() - t0) / 1000).toFixed(0)} s]`, ...a);
+
+// roads (OpenStreetMap, needs osmium-tool; TH_ROADS=0 skips them)
+let osm = null;
+const roadLines = [];
+if (process.env.TH_ROADS !== '0') {
+  try { osm = await osmRoads(path.resolve(process.env.OSM_CACHE || path.join(ROOT, 'data', 'osm'))); log(`OpenStreetMap roads of ${osm.date || '(date unknown)'}`); }
+  catch (e) { log(`roads skipped: ${e.message}`); }
+}
+/** pixels within r of a marked pixel */
+function dilate(mark, nx, ny, r) {
+  const tmp = new Uint8Array(nx * ny), out = new Uint8Array(nx * ny);
+  for (let y = 0; y < ny; y++) { let last = -1e9; for (let x = 0; x < nx; x++) { if (mark(y * nx + x)) last = x; if (x - last <= r) tmp[y * nx + x] = 1; } last = 1e9; for (let x = nx - 1; x >= 0; x--) { if (mark(y * nx + x)) last = x; if (last - x <= r) tmp[y * nx + x] = 1; } }
+  for (let x = 0; x < nx; x++) { let last = -1e9; for (let y = 0; y < ny; y++) { if (tmp[y * nx + x]) last = y; if (y - last <= r) out[y * nx + x] = 1; } last = 1e9; for (let y = ny - 1; y >= 0; y--) { if (tmp[y * nx + x]) last = y; if (last - y <= r) out[y * nx + x] = 1; } }
+  return out;
+}
 
 // ---------------------------------------------------------------- grid
 const B = { lon0: 97.3, lat1: 21.5, lon1: 105.7, lat0: 5.6 }; // Thailand plus the upper Kok, Ing and Mekong valleys
@@ -474,6 +491,7 @@ for (let k = 0; k < patches.length; k++) {
   const px = Math.round(size / C30);
   const g = { lon0, lat1, nx: px, ny: px, cell: C30 };
   const z = await mosaic(30, g);
+  const dsm30 = osm ? z.slice() : null; // the elevation before rivers are cut in (road heights are read from it)
   const sea = seaMask(z, px, px);
   const lake = flatWater(z, sea, px, px, 200); // ~0.18 km2
   const mx = (MX / 3) * Math.cos(((lat1 - size / 2) * Math.PI) / 180) / Math.cos((LATM * Math.PI) / 180), my = MY / 3;
@@ -520,6 +538,19 @@ for (let k = 0; k < patches.length; k++) {
   for (let i = 0; i < nc * nc; i++) if (Number.isFinite(mws[i])) start[i] = Math.min(mws[i], mland[i]);
   const name = await placeName(lat1 - size / 2, lon0 + size / 2);
   const id = `p${k + 1}`;
+  // roads: every class, heights from the 30 m elevation against the open ground around them (15th percentile
+  // in 270 m, as Bangkok's model ground); never raised within 90 m of a river, lake or the sea (bridges)
+  let roadsBytes = 0;
+  if (osm) {
+    const near = dilate((p) => chan[p] || sea[p] || lake[p], px, px, 3);
+    const rs = await roadsIn(osm, { lon0, lon1: lon0 + size, lat1, lat0: lat1 - size }, `patch-${id}`);
+    const res = roadsOnGrid(rs, g, { dsm: dsm30, ground: (p) => lowGround(dsm30, g, p, 4), win: 4, maxMeasured: MEASURED_CLASSES, noRaise: (p) => near[p] === 1 });
+    const rb = zlib.gzipSync(packRoads(splitWays(res.ways, 24), g, { name: id, osmDate: osm.date, built: new Date().toISOString().slice(0, 10) }), { level: 9 });
+    fs.writeFileSync(path.join(OUT, `roads-${id}.bin`), rb);
+    roadsBytes = rb.length;
+    roadLines.push(...roadLog(`fine area ${id} roads`, osm.date, res, [`  roads-${id}.bin ${(rb.length / 1e6).toFixed(2)} MB`]));
+    log(roadLines.slice(-10).join('\n'));
+  }
   const meta = { id, name, lon0, lat1, cell: C30, nx: px, ny: px, dx: mx, dy: my, factor: PATCH_F, cx0: pt.cx, cy0: pt.cy, size: PATCH };
   const pack = encodePack(meta, [
     { name: 'z', type: 'z16', n: px * px, run: px, scale, z0, data: zc },
@@ -528,8 +559,54 @@ for (let k = 0; k < patches.length; k++) {
   ]);
   const gz = zlib.gzipSync(pack, { level: 9 });
   fs.writeFileSync(path.join(OUT, `patch-${id}.bin`), gz);
-  patchMeta.push({ id, name, region: pt.region, lon0: +lon0.toFixed(4), lat1: +lat1.toFixed(4), size, cx0: pt.cx, cy0: pt.cy, cells: nc * nc, proneKm2: pt.proneKm2, bytes: gz.length, biggestRiverKm2: Math.round(maxKm2) });
+  patchMeta.push({ id, name, region: pt.region, lon0: +lon0.toFixed(4), lat1: +lat1.toFixed(4), size, cx0: pt.cx, cy0: pt.cy, cells: nc * nc, proneKm2: pt.proneKm2, bytes: gz.length, biggestRiverKm2: Math.round(maxKm2), roadsBytes });
   log(`patch ${id} ${name.en} / ${name.th}: ${(gz.length / 1e6).toFixed(1)} MB; biggest river ${Math.round(maxKm2)} km2, ${chan.reduce((a, b) => a + b, 0)} river pixels`);
+}
+
+// ---------------------------------------------------------------- 4b. country roads
+// Motorway to secondary roads on the 90 m grid. Heights (motorway, trunk, primary only, at least 0.5 m: a
+// 90 m pixel only shows wide embankments) against the open ground around them (15th percentile in 450 m).
+// Raised roads become weirs on the 2.8 km cell faces; the changed lane sills are stored apart, so the
+// app can run with or without them.
+const roadSill = { x: new Int32Array(0), xv: new Float32Array(0), y: new Int32Array(0), yv: new Float32Array(0) };
+let countryRoads = null;
+if (osm) {
+  const G = { lon0: B.lon0, lat1: B.lat1, cell: C90, nx: FX, ny: FY };
+  const near = dilate((p) => chan90[p] || sea90[p] || lake90[p], FX, FY, 2);
+  const rs = await roadsIn(osm, { lon0: B.lon0, lon1: B.lon1, lat0: B.lat0, lat1: B.lat1 }, 'country', 3);
+  const res = roadsOnGrid(rs, G, { dsm: z90, scale: 0.01, ground: (p) => lowGround(z90, G, p, 2, 0.01), win: 2, maxMeasured: 2, minRaise: 0.5, noRaise: (p) => near[p] === 1 });
+  // keep roads in Thailand's cells
+  const ways = res.ways.filter((w) => w.pix.some((p) => inTha[cellIdx(p)]));
+  // weirs: raised samples of open roads in the model area
+  let total = 0;
+  for (const w of ways) total += w.pix.length;
+  const lines = { pix: new Int32Array(total), z: new Int32Array(total), raised: new Uint8Array(total), wayOff: new Int32Array(ways.length), wayLen: new Int32Array(ways.length) };
+  let o = 0, raised = 0;
+  ways.forEach((w, i) => {
+    lines.wayOff[i] = o; lines.wayLen[i] = w.pix.length;
+    const open = !w.r.bridge && !w.r.tunnel;
+    for (let k = 0; k < w.pix.length; k++, o++) {
+      lines.pix[o] = w.pix[k]; lines.z[o] = w.z[k];
+      const c = cellIdx(w.pix[k]);
+      if (open && w.up[k] > 0 && active[c] && !country.fixed[c]) { lines.raised[o] = 1; raised++; }
+    }
+  });
+  const w2 = fine.w.slice();
+  for (let p = 0; p < FX * FY; p++) if (chan90[p]) w2[p] |= W_RIVER;
+  const sx = country.sillX.slice(), sy = country.sillY.slice();
+  const faces = roadWeirs(lines, { name: 'country', factor: CF, fx0: 0, fy0: 0, nx: CX, ny: CY }, { nx: FX, ny: FY, w: w2 }, sx, sy, country.L);
+  const diff = (a, b) => { const idx = [], val = []; for (let q = 0; q < a.length; q++) if (b[q] !== a[q]) { idx.push(q); val.push(b[q]); } return [Int32Array.from(idx), Float32Array.from(val)]; };
+  [roadSill.x, roadSill.xv] = diff(country.sillX, sx);
+  [roadSill.y, roadSill.yv] = diff(country.sillY, sy);
+  const rb = zlib.gzipSync(packRoads(splitWays(ways, 16), G, { name: 'country', osmDate: osm.date, built: new Date().toISOString().slice(0, 10) }), { level: 9 });
+  fs.writeFileSync(path.join(OUT, 'roads-country.bin'), rb);
+  countryRoads = { osmDate: osm.date, bytes: rb.length, km: Math.round((total * MY) / 1000), raisedPixels: raised, weirFaces: faces, lanesRaised: roadSill.x.length + roadSill.y.length };
+  roadLines.push(...roadLog('country roads (motorway to secondary)', osm.date, res, [
+    `  in Thailand: ${ways.length} pieces, ~${countryRoads.km} km; raised pixels used as weirs: ${raised}; ${faces} cell faces, ${countryRoads.lanesRaised} lane sills raised`,
+    `  roads-country.bin ${(rb.length / 1e6).toFixed(2)} MB`,
+  ]));
+  log(roadLines.slice(-12).join('\n'));
+  fs.writeFileSync(path.join(OUT, 'roads-log.txt'), roadLines.join('\n') + '\n');
 }
 
 // ---------------------------------------------------------------- 5. write the country pack and index
@@ -550,6 +627,11 @@ const pack = encodePack({ name: 'country', lon0: B.lon0, lat1: B.lat1, cell: CEL
   { name: 'sources', type: 'f32', n, data: sources },
   { name: 'prone', type: 'u8', n, data: proneShare },
   { name: 'thai', type: 'u8', n, data: inTha },
+  // lane sills raised by roads (applied when roads are on)
+  { name: 'roadLaneX', type: 'i32', n: roadSill.x.length, data: roadSill.x },
+  { name: 'roadSillX', type: 'f32', n: roadSill.xv.length, data: roadSill.xv },
+  { name: 'roadLaneY', type: 'i32', n: roadSill.y.length, data: roadSill.y },
+  { name: 'roadSillY', type: 'f32', n: roadSill.yv.length, data: roadSill.yv },
 ]);
 const gz = zlib.gzipSync(pack, { level: 9 });
 fs.writeFileSync(path.join(OUT, 'country.bin'), gz);
@@ -558,6 +640,7 @@ fs.writeFileSync(path.join(OUT, 'index.json'), JSON.stringify({
   built: new Date().toISOString().slice(0, 10),
   grid: { lon0: B.lon0, lat1: B.lat1, cell: CELL, nx: CX, ny: CY, dx: Math.round(country.dx), dy: Math.round(country.dy) },
   patches: patchMeta,
+  roads: countryRoads,
   inflows,
   settings: {
     rivers: `drainage from the elevation (priority-flood); rivers cut in from ${MIN_Q_COUNTRY} m3/s (country) and ${MIN_Q_PATCH} m3/s (patches) mean flow`,
@@ -573,6 +656,7 @@ fs.writeFileSync(path.join(OUT, 'index.json'), JSON.stringify({
     { name: 'Renewable water resources of Thailand', by: 'FAO AQUASTAT', url: 'https://www.fao.org/aquastat/' },
     { name: 'Natural Earth admin-0 countries (Thailand outline)', by: 'Natural Earth (public domain)', url: 'https://www.naturalearthdata.com/' },
     { name: 'Patch names', by: '© OpenStreetMap contributors (Nominatim)', url: 'https://nominatim.openstreetmap.org/' },
+    ...(countryRoads ? [{ name: `Roads (extract of ${countryRoads.osmDate})`, by: '© OpenStreetMap contributors (ODbL), Geofabrik extract', url: 'https://download.geofabrik.de/asia/thailand.html' }] : []),
   ],
 }, null, 1));
 log('done');

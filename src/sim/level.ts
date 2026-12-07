@@ -385,7 +385,7 @@ export function depthSumBelow(lv: Level, i: number, eta: number, thr: number): n
  *  between two snapped corners gets the road surface as its sill. Water crosses there only over the road,
  *  except through the lanes where a canal or river crosses the edge (the road bridges or culverts it):
  *  as many of the lowest lanes as there are water pixels along the edge stay as they were. */
-export function roadWeirs(r: RoadLines, geom: LevelGeom, fine: Fine, sillX: Float32Array, sillY: Float32Array, L: number) {
+export function roadWeirs(r: RoadLines, geom: LevelGeom, fine: Pick<Fine, 'nx' | 'ny' | 'w'>, sillX: Float32Array, sillY: Float32Array, L: number) {
   const f = geom.factor, { nx, ny } = geom, FX = fine.nx, FY = fine.ny;
   const crestX = new Map<number, number>(), crestY = new Map<number, number>();
   const put = (m: Map<number, number>, face: number, crest: number) => { const have = m.get(face); if (have === undefined || crest > have) m.set(face, crest); };
@@ -410,14 +410,16 @@ export function roadWeirs(r: RoadLines, geom: LevelGeom, fine: Fine, sillX: Floa
   };
   for (const [face, crest] of crestY) {
     const j = Math.floor(face / nx), i = face % nx, ya = geom.fy0 + j * f - 1;
-    let open = 0;
-    for (let x = geom.fx0 + i * f; x < geom.fx0 + (i + 1) * f; x++) if (wet(x, ya) || wet(x, ya + 1)) open++;
+    let wetPx = 0;
+    for (let x = geom.fx0 + i * f; x < geom.fx0 + (i + 1) * f; x++) if (wet(x, ya) || wet(x, ya + 1)) wetPx++;
+    const open = Math.ceil((wetPx * L) / f); // faces may keep fewer lanes than pixels (see fewerLanes)
     for (let q = face * L + open; q < face * L + L; q++) if (sillY[q] < crest) sillY[q] = crest;
   }
   for (const [face, crest] of crestX) {
     const j = Math.floor(face / (nx + 1)), i = face % (nx + 1), xa = geom.fx0 + i * f - 1;
-    let open = 0;
-    for (let y = geom.fy0 + j * f; y < geom.fy0 + (j + 1) * f; y++) if (wet(xa, y) || wet(xa + 1, y)) open++;
+    let wetPx = 0;
+    for (let y = geom.fy0 + j * f; y < geom.fy0 + (j + 1) * f; y++) if (wet(xa, y) || wet(xa + 1, y)) wetPx++;
+    const open = Math.ceil((wetPx * L) / f);
     for (let q = face * L + open; q < face * L + L; q++) if (sillX[q] < crest) sillX[q] = crest;
   }
   return crestX.size + crestY.size;
