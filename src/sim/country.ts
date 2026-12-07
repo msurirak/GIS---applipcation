@@ -252,7 +252,7 @@ export class CountrySimulation {
         flooded[i] = Math.min(255, Math.round(extra * 255));
         depth[i] = Math.min(255, Math.round(d * 10));
         if (l > 0 || this.thai[i]) km2 += (extra * g.landArea[i]) / 1e6;
-        if (d > deep && (l > 0 || this.thai[i])) deep = d;
+        if (d > deep && extra >= 0.05 && (l > 0 || this.thai[i])) deep = d; // (at least 5% of the cell, so small pits do not count)
       }
       levels.push({ flooded, depth });
       if (l === 0) { floodedKm2 = km2; deepest = deep; } else { patchKm2 = km2; deepest = deep; }
