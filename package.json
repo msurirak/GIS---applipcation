@@ -10,6 +10,8 @@
     "data": "node scripts/build-data.mjs",
     "test:engine": "node scripts/test-engine.mjs",
     "test:gpu": "node scripts/test-gpu.mjs",
+    "test:roads": "node scripts/test-roads.mjs",
+    "roads": "node scripts/build-roads.mjs",
     "typecheck": "tsc --noEmit",
     "presets": "node scripts/make-presets.mjs",
     "pumps": "node scripts/build-thailand-pumps.mjs"

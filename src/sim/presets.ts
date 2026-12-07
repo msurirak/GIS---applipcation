@@ -151,6 +151,9 @@ export interface Scenario {
   districtOverrides: Record<number, { clog?: number; pumpPct?: number; pipePct?: number }>;
   pumpOverrides: Record<string, number>; // station id -> working share 0..1
   tunnelOverrides: Record<string, boolean>;
+  /** raised roads (OpenStreetMap, height from the 30 m elevation) hold and steer water; off = bare ground.
+   *  Missing in runs saved before roads were added: those ran on bare ground. */
+  roadBanks?: boolean;
 }
 
 export function defaultScenario(): Scenario {
@@ -169,6 +172,7 @@ export function defaultScenario(): Scenario {
     districtOverrides: {},
     pumpOverrides: {},
     tunnelOverrides: {},
+    roadBanks: true,
   };
 }
 

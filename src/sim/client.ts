@@ -9,6 +9,8 @@ import type { AreaRequest } from './grid.ts';
 import type { GridMeta } from './scenario.ts';
 import type { Scenario } from './presets.ts';
 import type { Theme } from '../colors.ts';
+import type { RoadMeta } from './roads.ts';
+import type { RoadStats } from '../render/road-render.ts';
 
 export type { FrameInfo as Frame };
 
@@ -45,6 +47,8 @@ export class SimClient {
   status: RunStatus = { running: false, phase: 'loading', share: 0, elapsed: 0 };
   /** where runs are simulated: the graphics card or the CPU */
   engine: 'gpu' | 'cpu' = 'cpu';
+  /** the roads of the model area (names, classes); null without a road file */
+  roads: RoadMeta | null = null;
   private tests = new Map<number, (r: unknown) => void>();
   /** frames the render worker already has for the current run */
   available = { run: 0, frames: 0, done: false };
@@ -57,6 +61,7 @@ export class SimClient {
   private listeners = { status: new Set<Listener>(), frame: new Set<Listener>(), start: new Set<Listener>(), done: new Set<Listener>(), available: new Set<Listener>() };
   private imageWaiters = new Map<number, (r: ImageReply | null) => void>();
   private pointWaiters = new Map<number, (r: PointInfo | null) => void>();
+  private roadWaiters = new Map<number, (r: RoadStats | null) => void>();
   private exportWaiters = new Map<number, (r: { frames: Int16Array[][]; results: LevelResult[] } | null) => void>();
   private replayData: { header: RunFileHeader; data: RunFileData; savedKey?: string } | null = null;
 
@@ -146,6 +151,17 @@ export class SimClient {
     });
   }
 
+  /** Road figures at one moment ('max' = the worst of the run), from the render worker. */
+  roadStats(frame: number | 'max'): Promise<RoadStats | null> {
+    const r = this.result;
+    if (!r || !this.roads) return Promise.resolve(null);
+    const req = this.nextReq++;
+    return new Promise((resolve) => {
+      this.roadWaiters.set(req, resolve);
+      this.render.postMessage({ type: 'roads', req, run: r.id, frame } satisfies RenderIn);
+    });
+  }
+
   private activeId = 0;
   private send(m: WorkerIn) { this.worker.postMessage(m); }
 
@@ -169,7 +185,11 @@ export class SimClient {
     } else if (m.type === 'point') {
       const fn = this.pointWaiters.get(m.req);
       this.pointWaiters.delete(m.req);
-      fn?.(m.info);
+      fn?.(m.info ? { ...m.info, road: m.road } : null);
+    } else if (m.type === 'roads') {
+      const fn = this.roadWaiters.get(m.req);
+      this.roadWaiters.delete(m.req);
+      fn?.(m.stats);
     } else if (m.type === 'exported') {
       const fn = this.exportWaiters.get(m.req);
       this.exportWaiters.delete(m.req);
@@ -209,6 +229,7 @@ export class SimClient {
     if (m.type === 'ready') {
       this.meta = m.meta;
       this.engine = m.engine;
+      this.roads = m.roads;
       this.setStatus({ running: false, phase: 'idle', share: 0, elapsed: 0 });
       for (const r of this.readyResolvers) r(m.meta);
       this.readyResolvers = [];

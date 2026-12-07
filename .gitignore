@@ -4,3 +4,5 @@ dist/
 *.log
 public/thailand/
 data/th/
+data/osm/
+data/roads-dem/

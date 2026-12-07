@@ -100,8 +100,8 @@ export class RenderRun {
 }
 
 /** 30 m pixels per cell side (below 1 for 15 m and 10 m cells). */
-const step = (g: LevelInfo) => g.factor / (g.sub || 1);
-const inBox = (g: LevelInfo, px: number, py: number) => px >= g.fx0 && py >= g.fy0 && px < g.fx0 + g.nx * step(g) && py < g.fy0 + g.ny * step(g);
+export const step = (g: LevelInfo) => g.factor / (g.sub || 1);
+export const inBox = (g: LevelInfo, px: number, py: number) => px >= g.fx0 && py >= g.fy0 && px < g.fx0 + g.nx * step(g) && py < g.fy0 + g.ny * step(g);
 
 /** Per-cell level (m; NaN = no water), the same smoothed onto cell corners, and which cells
  *  are worth visiting (wet, or next to a wet cell). */
@@ -109,7 +109,7 @@ export interface Field { own: Float32Array; corner: Float32Array; near: Uint8Arr
 
 const SMOOTH = 0.05; // m: interpolated levels stay within 5 cm of the cell's own level
 
-function makeField(g: LevelInfo, src: Int16Array): Field {
+export function makeField(g: LevelInfo, src: Int16Array): Field {
   const { nx, ny } = g, n = nx * ny;
   const own = new Float32Array(n), near = new Uint8Array(n);
   for (let i = 0; i < n; i++) own[i] = src[i] <= DRY ? NaN : src[i] / 100;
@@ -133,7 +133,7 @@ function makeField(g: LevelInfo, src: Int16Array): Field {
 }
 
 /** Water level at a point inside cell (cx, cy), u/v = position in the cell (0..1); NaN = dry. */
-function levelAt(f: Field, cx: number, cy: number, u: number, v: number) {
+export function levelAt(f: Field, cx: number, cy: number, u: number, v: number) {
   const nx = f.nx, i = cy * nx + cx;
   const own = f.own[i];
   if (own !== own) return NaN;
@@ -398,6 +398,8 @@ export interface PointInfo {
   cell?: { x: number; y: number; size: number };
   waterLevel?: number | null; // m above sea level in that cell now
   rawGround?: number; // 30 m terrain pixel (m), before ponds get their bank height
+  /** the road at the point (OpenStreetMap), filled in by the render worker */
+  road?: import('./road-render.ts').RoadPoint | null;
   flags?: string[]; // canal, drain, river, pond, flood wall, sea
 }
 
@@ -465,7 +467,7 @@ function groundColour(z: number, out: Uint8Array) {
   out[0] = groundLut[k]; out[1] = groundLut[k + 1]; out[2] = groundLut[k + 2];
 }
 
-export interface GroundOptions { water: boolean; grid: boolean }
+export interface GroundOptions { water: boolean; grid: boolean; /** flooded roads drawn on top */ roads?: boolean }
 
 /** Colour of one 30 m pixel in the engine view (out = r, g, b; 255 alpha). */
 function groundPixel(fine: FineData, bank: Float32Array, p: number, zSmooth: number, out: Uint8Array) {
