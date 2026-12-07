@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { buildLevel, NO_DATA } from '../src/sim/level.ts';
-import { W_SEA } from '../src/sim/terrain.ts';
+import { W_SEA, W_POND } from '../src/sim/terrain.ts';
 import { rasterizeRings } from '../src/sim/engine.ts';
 import { encodePack } from '../src/sim/pack.ts';
 
@@ -131,6 +131,30 @@ function seaMask(z, nx, ny) {
   }
   for (let p = 0; p < n; p++) if (Number.isNaN(z[p])) z[p] = 0;
   return sea;
+}
+
+/** Lakes and reservoirs: Copernicus flattens water bodies to one exact height, so connected areas of at
+ *  least minPix pixels with exactly the same height (not sea) are water, not land. */
+function flatWater(z, sea, nx, ny, minPix) {
+  const n = nx * ny, seen = new Uint8Array(n), water = new Uint8Array(n);
+  let q = new Int32Array(1 << 16);
+  for (let s0 = 0; s0 < n; s0++) {
+    if (seen[s0] || sea[s0]) continue;
+    const h = z[s0];
+    let qn = 0, head = 0;
+    q[qn++] = s0; seen[s0] = 1;
+    while (head < qn) {
+      const p = q[head++], x = p % nx;
+      for (const r of [x > 0 ? p - 1 : -1, x < nx - 1 ? p + 1 : -1, p - nx, p + nx]) {
+        if (r < 0 || r >= n || seen[r] || sea[r] || z[r] !== h) continue;
+        seen[r] = 1;
+        if (qn === q.length) { const b = new Int32Array(q.length * 2); b.set(q); q = b; }
+        q[qn++] = r;
+      }
+    }
+    if (qn >= minPix) for (let k = 0; k < qn; k++) water[q[k]] = 1;
+  }
+  return water;
 }
 
 // ---------------------------------------------------------------- drainage from the elevation data
@@ -267,6 +291,8 @@ const G90 = { lon0: B.lon0, lat1: B.lat1, nx: FX, ny: FY, cell: C90 };
 const z90 = await mosaic(90, G90);
 log(`90 m ground: ${FX} x ${FY}`);
 const sea90 = seaMask(z90, FX, FY);
+const lake90 = flatWater(z90, sea90, FX, FY, 30); // 30 pixels = ~0.25 km2
+log(`lakes and reservoirs: ${Math.round(lake90.reduce((a, b) => a + b, 0) * MX * MY / 1e6)} km2`);
 const d90 = drainage(z90, sea90, FX, FY);
 log(`drainage: ${d90.count} pixels ordered`);
 let acc90 = upstream(d90, FX, FY, B.lat1, C90, MX0, MY);
@@ -295,7 +321,7 @@ const prone = new Float32Array(CX * CY);
     if (dd >= 1 && dd <= 8) dl[p] = dl[p + d90.OFF[dd - 1]];
   }
   for (let p = 0; p < FX * FY; p++) {
-    if (sea90[p] || Number.isNaN(dl[p]) || acc90[p] >= A_HAND) continue;
+    if (sea90[p] || lake90[p] || Number.isNaN(dl[p]) || acc90[p] >= A_HAND) continue;
     const h = z90[p] - dl[p];
     if (h <= HAND_M) { const y = (p / FX) | 0, x = p % FX; prone[Math.floor(y / CF) * CX + Math.floor(x / CF)] += rowKm2(y); }
   }
@@ -350,7 +376,7 @@ const minLand = new Float32Array(CX * CY).fill(Infinity);
 for (let p = 0; p < FX * FY; p++) if (!sea90[p] && !chan90[p]) { const i = cellIdx(p); if (z90[p] < minLand[i]) minLand[i] = z90[p]; }
 for (let p = 0; p < FX * FY; p++) z90[p] *= 100; // cm for the level builder
 const fine = { nx: FX, ny: FY, z: z90, d: new Uint8Array(FX * FY), w: new Uint8Array(FX * FY), cf: new Uint8Array(FX * FY) };
-for (let p = 0; p < FX * FY; p++) if (sea90[p]) fine.w[p] = W_SEA;
+for (let p = 0; p < FX * FY; p++) if (sea90[p]) fine.w[p] = W_SEA; else if (lake90[p]) fine.w[p] = W_POND;
 const fm = { nx: FX, ny: FY, lon0: B.lon0, lat1: B.lat1, cell: C90, dx: MX, dy: MY };
 const country = buildLevel(fine, fm, { name: 'country', factor: CF, fx0: 0, fy0: 0, nx: CX, ny: CY }, { crest: -100, sigma: Float32Array.of(1), M: 8, lanes: 10, coastWall: null });
 const M = country.M, n = country.n;
@@ -449,6 +475,7 @@ for (let k = 0; k < patches.length; k++) {
   const g = { lon0, lat1, nx: px, ny: px, cell: C30 };
   const z = await mosaic(30, g);
   const sea = seaMask(z, px, px);
+  const lake = flatWater(z, sea, px, px, 200); // ~0.18 km2
   const mx = (MX / 3) * Math.cos(((lat1 - size / 2) * Math.PI) / 180) / Math.cos((LATM * Math.PI) / 180), my = MY / 3;
   // rivers: the 90 m river lines drawn onto the 30 m ground (centre to centre of each 90 m pixel and the
   // one it drains to), so the fine area has the same rivers, sizes and water surfaces as the country
@@ -480,7 +507,7 @@ for (let k = 0; k < patches.length; k++) {
   }
   const zc = new Int32Array(px * px), w = new Uint8Array(px * px);
   let zmin = Infinity, zmax = -Infinity;
-  for (let p = 0; p < px * px; p++) { zc[p] = Math.round(z[p] * 100); if (sea[p]) w[p] = W_SEA; zmin = Math.min(zmin, zc[p]); zmax = Math.max(zmax, zc[p]); }
+  for (let p = 0; p < px * px; p++) { zc[p] = Math.round(z[p] * 100); if (sea[p]) w[p] = W_SEA; else if (lake[p] && !chan[p]) w[p] = W_POND; zmin = Math.min(zmin, zc[p]); zmax = Math.max(zmax, zc[p]); }
   const scale = Math.max(1, Math.ceil((zmax - zmin) / 65000)), z0 = Math.round((zmax + zmin) / 2);
   // start levels per 180 m cell: rivers at their usual level
   const nc = px / PATCH_F, start = new Float32Array(nc * nc).fill(NaN);
