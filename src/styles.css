@@ -501,3 +501,7 @@ body.left-terrain .badge.real .dot, body.left-terrain .badge.swipe-real .dot { b
 .grid2.quick .btn > span:last-child { min-width: 0; }
 /* Terrain only: no flood on screen, so no water legend or timeline */
 body.terrain.compare-off #legend, body.terrain.compare-off .timeline { display: none !important; }
+
+/* Thailand mode: one map showing the country model; Bangkok's legend, timeline, event card and view switch step aside */
+body.country #legend, body.country .timeline, body.country #realCard, body.country #terrainLegend, body.country #compareSeg { display: none !important; }
+body.country .chip { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; }
