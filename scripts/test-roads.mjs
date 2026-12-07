@@ -93,7 +93,7 @@ function storm(roadBanks) {
 function renderCheck(sim) {
   const F = meta.fine;
   const fd = { nx: F.nx, ny: F.ny, lon0: F.lon0, lat1: F.lat1, cell: F.cell, z: fine.z, w: fine.w, d: fine.d };
-  const feed = { type: 'roads', pix: net.pix, z: net.z, raised: net.raised, wayOff: net.wayOff, wayLen: net.wayLen, wayFlags: net.wayFlags, wayRoad: net.wayRoad, roadClass: Uint8Array.from(net.roads, (r) => r[3]) };
+  const feed = { type: 'roads', pix: net.pix, z: net.z, raised: net.raised, wayOff: net.wayOff, wayLen: net.wayLen, wayFlags: net.wayFlags, wayRoad: net.wayRoad, roadClass: Uint8Array.from(net.roads, (r) => r[3]), roadNamed: Uint8Array.from(net.roads, (r) => (r[0] || r[1] || r[2] ? 1 : 0)) };
   let t = performance.now();
   const idx = new RoadIndex(feed, F.nx, F.ny, F.dx, F.dy);
   const bank = raisedGround(displayGround(fd), idx);

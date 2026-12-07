@@ -32,7 +32,7 @@ export type RenderFeed =
   | { type: 'terrain'; nx: number; ny: number; lon0: number; lat1: number; cell: number; z: Int16Array; w: Uint8Array; d: Uint8Array }
   | { type: 'start'; id: number; levels: { info: LevelInfo; sEta: Float32Array; sN: Uint8Array | Uint16Array }[]; crest: number; focus: number[]; frames: number; roads: boolean }
   // the road pixels (see roads.ts), once after the terrain
-  | { type: 'roads'; pix: Int32Array; z: Int32Array; raised: Uint8Array; wayOff: Int32Array; wayLen: Int32Array; wayFlags: Uint8Array; wayRoad: Int32Array; roadClass: Uint8Array }
+  | { type: 'roads'; pix: Int32Array; z: Int32Array; raised: Uint8Array; wayOff: Int32Array; wayLen: Int32Array; wayFlags: Uint8Array; wayRoad: Int32Array; roadClass: Uint8Array; roadNamed: Uint8Array }
   | { type: 'frame'; id: number; index: number; levels: Int16Array[] }
   | { type: 'done'; id: number; results: LevelResult[] };
 
@@ -77,8 +77,8 @@ async function init() {
   // the renderer gets its own copy of the terrain (bare ground) and of the road pixels
   feed({ type: 'terrain', nx: F.nx, ny: F.ny, lon0: F.lon0, lat1: F.lat1, cell: F.cell, z: (fine.z as Int16Array).slice(), w: fine.w.slice(), d: fine.d.slice() });
   if (net) {
-    const roadClass = Uint8Array.from(net.roads, (r) => r[3]);
-    feed({ type: 'roads', pix: net.pix.slice(), z: net.z.slice(), raised: net.raised.slice(), wayOff: net.wayOff.slice(), wayLen: net.wayLen.slice(), wayFlags: net.wayFlags.slice(), wayRoad: net.wayRoad.slice(), roadClass });
+    const roadClass = Uint8Array.from(net.roads, (r) => r[3]), roadNamed = Uint8Array.from(net.roads, (r) => (r[0] || r[1] || r[2] ? 1 : 0));
+    feed({ type: 'roads', pix: net.pix.slice(), z: net.z.slice(), raised: net.raised.slice(), wayOff: net.wayOff.slice(), wayLen: net.wayLen.slice(), wayFlags: net.wayFlags.slice(), wayRoad: net.wayRoad.slice(), roadClass, roadNamed });
   }
   post({ type: 'ready', meta: m, engine: gpu ? 'gpu' : 'cpu', roads: net ? roadMeta(net, F.dx) : null });
   // build the city's fine cells (storage tables, face sills) ahead and put them on the graphics card,
