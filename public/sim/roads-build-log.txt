@@ -1,13 +1,13 @@
-[131 s] OpenStreetMap extract of 2026-12-06
-[150 s] Bangkok: ground and the 30 m elevation loaded
-[158 s] bangkok: 244753 road pieces
-[161 s] Bangkok roads (OpenStreetMap 2026-12-06): 229736 pieces, about 50897 km of 30 m road pixels; roads.bin 3.4 MB
-[161 s] road pixels at least 0.3 m above the model ground: 62%
-[161 s]   motorway         43090 pixels, 19% raised, mean raise 1.08 m (cap 3 m)
-[161 s]   trunk            21727 pixels, 47% raised, mean raise 1.25 m (cap 3 m)
-[161 s]   primary          73152 pixels, 47% raised, mean raise 1.10 m (cap 2 m)
-[161 s]   secondary        89453 pixels, 54% raised, mean raise 0.96 m (cap 1.5 m)
-[161 s]   tertiary         68689 pixels, 58% raised, mean raise 0.77 m (cap 1 m)
-[161 s]   unclassified     54976 pixels, 52% raised, mean raise 0.48 m (cap 0.5 m)
-[161 s]   residential    1343265 pixels, 65% raised, mean raise 0.49 m (cap 0.5 m)
-[161 s] done
+retry https://download.geofabrik.de/asia/thailand-latest.osm.pbf: fetch failed
+retry https://download.geofabrik.de/asia/thailand-latest.osm.pbf: fetch failed
+retry https://download.geofabrik.de/asia/thailand-latest.osm.pbf: fetch failed
+retry https://download.geofabrik.de/asia/thailand-latest.osm.pbf: fetch failed
+file:///home/runner/work/GIS---applipcation/GIS---applipcation/scripts/lib/copernicus.mjs:23
+  throw new Error(`could not download ${url}`);
+        ^
+
+Error: could not download https://download.geofabrik.de/asia/thailand-latest.osm.pbf
+    at download (file:///home/runner/work/GIS---applipcation/GIS---applipcation/scripts/lib/copernicus.mjs:23:9)
+    at async file:///home/runner/work/GIS---applipcation/GIS---applipcation/scripts/build-roads.mjs:35:1
+
+Node.js v24.22.3
