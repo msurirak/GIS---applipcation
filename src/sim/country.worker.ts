@@ -58,9 +58,11 @@ async function run(id: number, s: CountryScenario, frames: number) {
       const { levels, stats } = sim.snapshot();
       post({ type: 'frame', id, index, levels, stats }, levels.flatMap((l) => [l.flooded.buffer, l.depth.buffer]));
     };
+    await sim.spinUp();
+    if (active !== id) { post({ type: 'cancelled', id }); return; }
     await send(0);
     for (let k = 1; k <= frames; k++) {
-      while (await sim.advanceChunkAsync(k * sim.frameDt)) {
+      while (await sim.advanceChunkAsync(sim.t0 + k * sim.frameDt)) {
         if (!sim.gpu) await new Promise((r) => setTimeout(r, 0)); // let a cancel through
         if (active !== id) { post({ type: 'cancelled', id }); return; }
       }

@@ -35,6 +35,9 @@ export const GROUND_CN = { dry: 70, normal: 80, wet: 90 } as const;
 const MANNING = 0.035; // rivers and open floodplain
 const SUB = 600; // s: how often the country hands water levels to the fine area
 const GAUGE_KM = 50; // rain is spread up to 50 km from the nearest gauge
+/** s run without rain before the scenario, so rivers settle from their starting level and the water
+ *  flowing in; flooding is counted from there */
+export const SPIN = 12 * 3600;
 
 export interface CountryLevelInfo { name: 'country' | 'patch'; id?: string; lon0: number; lat1: number; cell: number; nx: number; ny: number }
 export interface CountryStats {
@@ -63,20 +66,24 @@ export function loadCountry(base: string): Promise<CountryData> {
   return (countryLoad ??= (async () => {
     const r = await fetch(`${base}sim/th/index.json`);
     if (!r.ok) throw new Error('The Thailand model files are not there yet');
-    const index = (await r.json()) as CountryIndex;
-    const { meta, arrays: a } = decodePack(await getBin(`${base}sim/th/country.bin`));
-    const m = meta as { lon0: number; lat1: number; cell: number; nx: number; ny: number; dx: number; dy: number; M: number; L: number; factor: number };
-    const n = m.nx * m.ny;
-    const level: Level = {
-      name: 'country', factor: m.factor as Factor, sub: 1, fx0: 0, fy0: 0, nx: m.nx, ny: m.ny, n, M: m.M, L: m.L,
-      dx: m.dx, dy: m.dy, lon0: m.lon0, lat1: m.lat1, cell: m.cell,
-      district: new Uint8Array(n), fixed: a.fixed as Uint8Array, canalFrac: new Float32Array(n), sig: new Float32Array(n).fill(1),
-      zLow: a.zLow as Float32Array, tEta: a.tEta as Float32Array, tVol: a.tVol as Float32Array, top: a.top as Float32Array,
-      sN: a.sN as Uint16Array, sEta: a.sEta as Float32Array, zRef: a.zRef as Float32Array, landArea: a.landArea as Float32Array,
-      sillX: a.sillX as Float32Array, sillY: a.sillY as Float32Array,
-    };
-    return { index, level, start: a.start as Float32Array, sources: a.sources as Float32Array, prone: a.prone as Uint8Array, thai: a.thai as Uint8Array };
+    return parseCountry((await r.json()) as CountryIndex, await getBin(`${base}sim/th/country.bin`));
   })().catch((e) => { countryLoad = null; throw e; }));
+}
+
+/** The country model from its index and (unzipped) country.bin. */
+export function parseCountry(index: CountryIndex, buf: ArrayBuffer): CountryData {
+  const { meta, arrays: a } = decodePack(buf);
+  const m = meta as { lon0: number; lat1: number; cell: number; nx: number; ny: number; dx: number; dy: number; M: number; L: number; factor: number };
+  const n = m.nx * m.ny;
+  const level: Level = {
+    name: 'country', factor: m.factor as Factor, sub: 1, fx0: 0, fy0: 0, nx: m.nx, ny: m.ny, n, M: m.M, L: m.L,
+    dx: m.dx, dy: m.dy, lon0: m.lon0, lat1: m.lat1, cell: m.cell,
+    district: new Uint8Array(n), fixed: a.fixed as Uint8Array, canalFrac: new Float32Array(n), sig: new Float32Array(n).fill(1),
+    zLow: a.zLow as Float32Array, tEta: a.tEta as Float32Array, tVol: a.tVol as Float32Array, top: a.top as Float32Array,
+    sN: a.sN as Uint16Array, sEta: a.sEta as Float32Array, zRef: a.zRef as Float32Array, landArea: a.landArea as Float32Array,
+    sillX: a.sillX as Float32Array, sillY: a.sillY as Float32Array,
+  };
+  return { index, level, start: a.start as Float32Array, sources: a.sources as Float32Array, prone: a.prone as Uint8Array, thai: a.thai as Uint8Array };
 }
 
 const patchLoads = new Map<string, Promise<PatchData>>();
@@ -84,19 +91,22 @@ const patchLoads = new Map<string, Promise<PatchData>>();
 export function loadPatch(base: string, info: CountryPatchInfo): Promise<PatchData> {
   let p = patchLoads.get(info.id);
   if (!p) {
-    p = (async () => {
-      const { meta, arrays: a } = decodePack(await getBin(`${base}sim/th/patch-${info.id}.bin`));
-      const m = meta as { lon0: number; lat1: number; cell: number; nx: number; ny: number; dx: number; dy: number; factor: number };
-      const n = m.nx * m.ny;
-      const fine: Fine = { nx: m.nx, ny: m.ny, z: a.z as Int32Array, w: a.w as Uint8Array, d: new Uint8Array(n), cf: new Uint8Array(n) };
-      const level = buildLevel(fine, { nx: m.nx, ny: m.ny, lon0: m.lon0, lat1: m.lat1, cell: m.cell, dx: m.dx, dy: m.dy },
-        { name: 'patch', factor: m.factor as Factor, fx0: 0, fy0: 0, nx: m.nx / m.factor, ny: m.ny / m.factor },
-        { crest: -100, sigma: Float32Array.of(1), coastWall: null });
-      return { info, level, start: a.start as Float32Array };
-    })().catch((e) => { patchLoads.delete(info.id); throw e; });
+    p = (async () => parsePatch(info, await getBin(`${base}sim/th/patch-${info.id}.bin`)))().catch((e) => { patchLoads.delete(info.id); throw e; });
     patchLoads.set(info.id, p);
   }
   return p;
+}
+
+/** A fine area from its (unzipped) patch file: 30 m ground turned into 180 m cells. */
+export function parsePatch(info: CountryPatchInfo, buf: ArrayBuffer): PatchData {
+  const { meta, arrays: a } = decodePack(buf);
+  const m = meta as { lon0: number; lat1: number; cell: number; nx: number; ny: number; dx: number; dy: number; factor: number };
+  const n = m.nx * m.ny;
+  const fine: Fine = { nx: m.nx, ny: m.ny, z: a.z as Int32Array, w: a.w as Uint8Array, d: new Uint8Array(n), cf: new Uint8Array(n) };
+  const level = buildLevel(fine, { nx: m.nx, ny: m.ny, lon0: m.lon0, lat1: m.lat1, cell: m.cell, dx: m.dx, dy: m.dy },
+    { name: 'patch', factor: m.factor as Factor, fx0: 0, fy0: 0, nx: m.nx / m.factor, ny: m.ny / m.factor },
+    { crest: -100, sigma: Float32Array.of(1), coastWall: null });
+  return { info, level, start: a.start as Float32Array };
 }
 
 // ---------------------------------------------------------------- rain
@@ -140,9 +150,9 @@ function config(level: Level, start: Float32Array, sources: Float32Array | null,
   const ground: EngineDistrict = { runoff: 0.5, cn: GROUND_CN[s.ground], inletCap: 0, pipeCapClean: 0, clog: 0, pumpCap: 0, storageCap: 0, initialFill: 0 };
   const { rate, hours } = rainMap(level, s);
   return {
-    duration: s.hours * 3600, frames, riverStage: 0, seaLevel: 0, dikeCrest: -100, manning: MANNING, pumpRiverLoss: 0, dtMax,
+    duration: SPIN + s.hours * 3600, frames, riverStage: 0, seaLevel: 0, dikeCrest: -100, manning: MANNING, pumpRiverLoss: 0, dtMax,
     districts: [ground], links: [],
-    rain: [{ mask: null, rateMap: rate, rate: 1, start: 0, duration: hours * 3600, profile: 'steady' }],
+    rain: [{ mask: null, rateMap: rate, rate: 1, start: SPIN, duration: hours * 3600, profile: 'steady' }],
     boundary, outsideDrain: 0, startLevel: start, sources,
   };
 }
@@ -173,7 +183,7 @@ export class CountrySimulation {
   readonly engines: FloodEngine[] = [];
   readonly info: CountryLevelInfo[] = [];
   readonly frameDt: number;
-  private base: Float32Array[] = [];
+  private base: Float32Array[] = []; // flooded shares once the rivers have settled
   private links: { parent: Uint32Array } | null = null;
   private thai: Uint8Array;
 
@@ -190,7 +200,15 @@ export class CountrySimulation {
       this.info.push({ name: 'patch', id: patch.info.id, lon0: p.lon0, lat1: p.lat1, cell: p.cell, nx: p.nx, ny: p.ny });
     }
     this.frameDt = (s.hours * 3600) / frames;
-    // water there at the start (rivers at their usual level) is not counted as flooding
+  }
+
+  /** time the scenario starts (after the rivers have settled) */
+  readonly t0 = SPIN;
+
+  /** Runs the rivers without rain until the scenario starts; water then on the land is not counted as flooding. */
+  async spinUp() {
+    while (await this.advanceChunkAsync(this.t0));
+    await this.sync();
     this.base = this.engines.map((e) => floodedShares(e));
   }
 
@@ -223,17 +241,18 @@ export class CountrySimulation {
     const levels: CountryFrameLevel[] = [];
     let floodedKm2 = 0, patchKm2: number | null = null, deepest = 0;
     this.engines.forEach((e, l) => {
-      const g = e.g, n = g.n, flooded = new Uint8Array(n), depth = new Uint8Array(n), base = this.base[l];
+      const g = e.g, n = g.n, flooded = new Uint8Array(n), depth = new Uint8Array(n), base = this.base[l] ?? new Float32Array(n);
       let km2 = 0, deep = 0;
       for (let i = 0; i < n; i++) {
         if (e.fixed[i] || !g.sN[i] || g.zRef[i] >= NO_DATA * 0.5) continue;
         const s = shareBelowFast(g, i, e.eta[i] - 0.1), extra = s - base[i];
         if (extra <= 0.004) continue;
         const d = depthSumFast(g, i, e.eta[i], 0.1) / Math.max(s, 1e-6);
+        if (!(d > 0 && d < 100)) continue; // (dry cells: the depth sum is not defined)
         flooded[i] = Math.min(255, Math.round(extra * 255));
         depth[i] = Math.min(255, Math.round(d * 10));
         if (l > 0 || this.thai[i]) km2 += (extra * g.landArea[i]) / 1e6;
-        if (d > deep) deep = d;
+        if (d > deep && (l > 0 || this.thai[i])) deep = d;
       }
       levels.push({ flooded, depth });
       if (l === 0) { floodedKm2 = km2; deepest = deep; } else { patchKm2 = km2; deepest = deep; }
@@ -244,7 +263,7 @@ export class CountrySimulation {
     for (let i = 0; i < c.n; i++) if (!c.fixed[i]) surface += c.V[i];
     return {
       levels,
-      stats: { t: c.t, floodedKm2, patchKm2, deepest, rainM3: T.rain, inflowM3: T.inflow, outflowM3: T.outflow + T.river, surfaceM3: surface * c.g.dx * c.g.dy },
+      stats: { t: c.t - this.t0, floodedKm2, patchKm2, deepest, rainM3: T.rain, inflowM3: T.inflow, outflowM3: T.outflow + T.river, surfaceM3: surface * c.g.dx * c.g.dy },
     };
   }
 

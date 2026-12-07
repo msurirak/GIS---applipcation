@@ -381,7 +381,7 @@ const sat = new Float64Array((CX + 1) * (CY + 1));
 for (let y = 0; y < CY; y++) for (let x = 0; x < CX; x++) sat[(y + 1) * (CX + 1) + x + 1] = (country.fixed[y * CX + x] ? 0 : prone[y * CX + x]) + sat[y * (CX + 1) + x + 1] + sat[(y + 1) * (CX + 1) + x] - sat[y * (CX + 1) + x];
 const winSum = (x, y) => sat[(y + PATCH) * (CX + 1) + x + PATCH] - sat[y * (CX + 1) + x + PATCH] - sat[(y + PATCH) * (CX + 1) + x] + sat[y * (CX + 1) + x];
 const taken = new Uint8Array(n), patches = [];
-function bestWindow(inRegion) {
+function bestWindow(inRegion, minKm2 = MIN_PATCH_KM2) {
   let best = null;
   for (let y = 0; y + PATCH <= CY; y += 2) for (let x = 0; x + PATCH <= CX; x += 2) {
     const clon = B.lon0 + (x + PATCH / 2) * CELL, clat = B.lat1 - (y + PATCH / 2) * CELL;
@@ -394,14 +394,15 @@ function bestWindow(inRegion) {
     const sum = winSum(x, y);
     if (!best || sum > best.s) best = { x, y, s: sum };
   }
-  if (!best || best.s < MIN_PATCH_KM2) return false;
+  if (!best || best.s < minKm2) return false;
   for (let yy = best.y; yy < best.y + PATCH; yy++) for (let xx = best.x; xx < best.x + PATCH; xx++) taken[yy * CX + xx] = 1;
   const clon = B.lon0 + (best.x + PATCH / 2) * CELL, clat = B.lat1 - (best.y + PATCH / 2) * CELL;
   patches.push({ cx: best.x, cy: best.y, proneKm2: Math.round(best.s), region: region(clon, clat) });
   return true;
 }
 while (patches.length < N_TOP && bestWindow(null));
-for (const r of ['north', 'northeast', 'east', 'south', 'central']) if (!patches.some((p) => p.region === r)) bestWindow(r);
+// every region gets its most flood-prone square too, if it has at least 150 km2 of such land
+for (const r of ['north', 'northeast', 'east', 'south', 'central']) if (!patches.some((p) => p.region === r)) bestWindow(r, 150);
 log(`patches: ${patches.map((p) => `${p.cx},${p.cy} ${p.proneKm2} km2`).join('; ')}`);
 
 // preview (docs/thailand-model.png): ground shade, model area, flood-prone land, rivers, fine areas
