@@ -134,7 +134,7 @@ export function countryPanel(ctx: Ctx): HTMLElement {
       slider,
       h('div', { class: 'grid2' },
         h('div', { class: 'stat' }, h('div', { class: 'k' }, L('Newly flooded land in Thailand', 'พื้นที่น้ำท่วมใหม่ในไทย')), h('div', { class: 'v' }, `${fmt(s.floodedKm2)} km²`)),
-        h('div', { class: 'stat' }, h('div', { class: 'k' }, L('Deepest new water', 'น้ำใหม่ลึกสุด')), h('div', { class: 'v' }, fmtDepth(s.deepest))),
+        h('div', { class: 'stat' }, h('div', { class: 'k' }, L('Water depth: 9 in 10 flooded places under', 'ความลึกน้ำ: 9 ใน 10 ของพื้นที่ท่วมไม่เกิน')), h('div', { class: 'v' }, s.floodedKm2 > 1 || (s.patchKm2 ?? 0) > 1 ? fmtDepth(s.depth90) : '–')),
         patch && s.patchKm2 !== null ? h('div', { class: 'stat' }, h('div', { class: 'k' }, L(`In ${patchName(patch)} (fine cells)`, `ใน${patchName(patch)} (ช่องละเอียด)`)), h('div', { class: 'v' }, `${fmt(s.patchKm2, 1)} km²`)) : null,
         h('div', { class: 'stat' }, h('div', { class: 'k' }, L('Rain so far', 'ฝนสะสม')), h('div', { class: 'v' }, `${fmt(s.rainM3 / 1e9, 2)} ${L('km³', 'ลบ.กม.')}`)),
       ),
