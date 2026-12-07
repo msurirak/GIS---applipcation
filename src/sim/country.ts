@@ -21,6 +21,16 @@ export interface CountryIndex {
   sources: { name: string; by: string; url: string }[];
 }
 
+/** A fine area's name; two areas in the same province are told apart by where they lie. */
+export function patchLabel(p: CountryPatchInfo, all: CountryPatchInfo[], lang: 'en' | 'th') {
+  const name = (lang === 'th' ? p.name.th : p.name.en) || p.name.en || p.id;
+  const twin = all.find((o) => o !== p && o.name.en === p.name.en);
+  if (!twin) return name;
+  const dx = p.lon0 - twin.lon0, dy = p.lat1 - twin.lat1;
+  const dir = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? ['east', 'ตะวันออก'] : ['west', 'ตะวันตก']) : dy > 0 ? ['north', 'เหนือ'] : ['south', 'ใต้'];
+  return lang === 'th' ? `${name} (${dir[1]})` : `${name} (${dir[0]})`;
+}
+
 export interface Gauge { lon: number; lat: number; mm: number }
 export interface CountryScenario {
   hours: number; // how long to simulate

@@ -12,7 +12,7 @@ import Polygon from '@arcgis/core/geometry/Polygon.js';
 import TextSymbol from '@arcgis/core/symbols/TextSymbol.js';
 import Point from '@arcgis/core/geometry/Point.js';
 import { mercX, mercY, invMercY } from '../render/flood-render.ts';
-import type { CountryFrameLevel, CountryLevelInfo, CountryPatchInfo } from '../sim/country.ts';
+import { patchLabel, type CountryFrameLevel, type CountryLevelInfo, type CountryPatchInfo } from '../sim/country.ts';
 
 /** Depth colours (m): shallow light blue to deep navy. */
 const DEPTH: [number, [number, number, number]][] = [[0.1, [158, 214, 245]], [0.5, [86, 170, 230]], [1, [40, 120, 205]], [2, [24, 72, 168]], [4, [16, 36, 110]]];
@@ -31,30 +31,33 @@ const UP = 3; // screen-friendly blocks: each cell drawn as 3x3 pixels
 export class CountryLayer {
   readonly water = new MediaLayer({ title: 'Thailand model', listMode: 'hide', opacity: 0.9, visible: false });
   readonly outlines = new GraphicsLayer({ title: 'Fine areas', listMode: 'hide', visible: false });
+  /** names only once zoomed in enough to read them */
+  readonly names = new GraphicsLayer({ title: 'Fine area names', listMode: 'hide', visible: false, minScale: 6_000_000 });
 
   /** called with a fine area's id when its square is clicked */
   onPick: ((id: string) => void) | null = null;
 
   constructor(private view: MapView) {
-    view.map!.addMany([this.water, this.outlines]);
+    view.map!.addMany([this.water, this.outlines, this.names]);
     view.on('click', async (e) => { if (!this.outlines.visible) return; const id = await this.patchAt(e); if (id) this.onPick?.(id); });
   }
 
-  setOn(on: boolean) { this.water.visible = on; this.outlines.visible = on; }
+  setOn(on: boolean) { this.water.visible = on; this.outlines.visible = on; this.names.visible = on; }
 
   /** Squares of the fine areas (the picked one stronger), named. */
   showPatches(patches: CountryPatchInfo[], picked: string | null, lang: 'en' | 'th') {
     this.outlines.removeAll();
+    this.names.removeAll();
     for (const p of patches) {
       const on = p.id === picked;
       const ring = [[p.lon0, p.lat1], [p.lon0 + p.size, p.lat1], [p.lon0 + p.size, p.lat1 - p.size], [p.lon0, p.lat1 - p.size], [p.lon0, p.lat1]];
       this.outlines.add(new Graphic({
         geometry: new Polygon({ rings: [ring], spatialReference: { wkid: 4326 } }),
-        symbol: { type: 'simple-fill', color: on ? [234, 88, 12, 0.06] : [0, 0, 0, 0], outline: { color: on ? [234, 88, 12, 1] : [234, 88, 12, 0.55], width: on ? 2.5 : 1.2, style: on ? 'solid' : 'dash' } },
+        symbol: { type: 'simple-fill', color: [234, 88, 12, 0.02], outline: { color: on ? [234, 88, 12, 1] : [234, 88, 12, 0.55], width: on ? 2.5 : 1.2, style: on ? 'solid' : 'dash' } },
         attributes: { patch: p.id },
       }));
-      const name = (lang === 'th' ? p.name.th : p.name.en) || p.name.en || p.id;
-      this.outlines.add(new Graphic({
+      const name = patchLabel(p, patches, lang);
+      this.names.add(new Graphic({
         geometry: new Point({ x: p.lon0 + p.size / 2, y: p.lat1 - 0.04, spatialReference: { wkid: 4326 } }),
         symbol: new TextSymbol({ text: name, color: [154, 52, 18], haloColor: [255, 255, 255], haloSize: 1.5, font: { size: 10, weight: on ? 'bold' : 'normal' }, verticalAlignment: 'top' }),
         attributes: { patch: p.id },
