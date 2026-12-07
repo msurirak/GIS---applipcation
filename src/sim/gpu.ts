@@ -14,7 +14,7 @@ const MAX_LINKS = 1024;
 const STATS_DT = 60; // s between flood-timing updates (as in engine.ts)
 const BATCH = 60; // s of simulated time between district canal updates
 const MAX_SLOTS = 8; // batches per read-back
-const SLOT_D = 10; // per district per batch: into drains, rain, soaked, drained, into river, out over the edge (m3), in from the edge, pumped (m3), spilled (m3), spare
+const SLOT_D = 10; // per district per batch: into drains, rain, soaked, drained, into river, out over the edge (m3), in from the edge, pumped from canals (m3), spilled (m3), taken by pumping stations
 const SLOT = MAX_DISTRICTS * SLOT_D + MAX_LINKS + 4; // + water moved along each canal link, batch length
 
 // shared numbers (one f32 each), then the rain zones and the per-district values
@@ -56,8 +56,8 @@ struct Cell { V: f32, eta: f32, lo: f32, hi: f32, e: f32, s: f32, maxV: f32, cum
 // overflow district, near a river wall, land pixels, reference height, volume per metre once all wet,
 // water flowing in (m/s)
 struct Stat { soilS: f32, inlet: f32, district: u32, fixed: u32, sig: f32, zLow: f32, spill: u32, nearRiver: u32, sN: u32, zRef: f32, top: f32, src: f32 };
-// per cell, summed over a batch (m, except outV in m3)
-struct Acc { inflow: f32, rain: f32, soak: f32, drain: f32, river: f32, outV: f32, bnd: f32, pad: f32 };
+// per cell, summed over a batch (m, except outV in m3); pumped = taken by pumping stations
+struct Acc { inflow: f32, rain: f32, soak: f32, drain: f32, river: f32, outV: f32, bnd: f32, pumped: f32 };
 @group(0) @binding(0) var<uniform> dims: Dims;
 fn cellIndex(gid: vec3<u32>, nwg: vec3<u32>) -> u32 { return gid.x + gid.y * nwg.x * ${WG}u; }
 `;
@@ -218,6 +218,7 @@ const CONTINUITY = COMMON + GL_RO + CELLS_RW + TABLE_FNS + /* wgsl */ `
 @group(0) @binding(5) var<storage, read> q: array<f32>;
 @group(0) @binding(6) var<storage, read_write> acc: array<Acc>;
 @group(0) @binding(7) var<storage, read> zoneW: array<f32>;
+@group(0) @binding(8) var<storage, read> pumps: array<vec2<f32>>; // pumping stations: rate (m/s over the cell), volume they pump down to
 @compute @workgroup_size(${WG}) fn main(@builtin(global_invocation_id) gid: vec3<u32>, @builtin(num_workgroups) nwg: vec3<u32>) {
   let i = cellIndex(gid, nwg);
   if (i >= dims.n) { return; }
@@ -268,6 +269,13 @@ const CONTINUITY = COMMON + GL_RO + CELLS_RW + TABLE_FNS + /* wgsl */ `
       acc[i].inflow = acc[i].inflow + take;
       acc[i].drain = acc[i].drain + take;
     }
+  }
+  // pumping stations take new flood water (above the level they pump down to) out to the rivers
+  let pm = pumps[i];
+  if (pm.x > 0.0 && v > pm.y) {
+    let take = min(v - pm.y, pm.x * dt);
+    v = v - take;
+    acc[i].pumped = acc[i].pumped + take;
   }
   setV(i, v);
 }`;
@@ -351,30 +359,31 @@ const REDUCE = COMMON + GL_RO + /* wgsl */ `
 @group(0) @binding(3) var<storage, read> perm: array<u32>;
 @group(0) @binding(4) var<storage, read> offs: array<u32>;
 @group(0) @binding(5) var<storage, read_write> ring: array<f32>;
-var<workgroup> part: array<f32, ${256 * 7}>;
+var<workgroup> part: array<f32, ${256 * 8}>;
 @compute @workgroup_size(256) fn main(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {
   _ = dims.n;
   let d = wid.x;
   let a = offs[d]; let b = offs[d + 1u];
-  var s = array<f32, 7>(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+  var s = array<f32, 8>(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
   for (var m = a + lid.x; m < b; m = m + 256u) {
     let i = perm[m];
     let c = acc[i];
-    s[0] = s[0] + c.inflow; s[1] = s[1] + c.rain; s[2] = s[2] + c.soak; s[3] = s[3] + c.drain; s[4] = s[4] + c.river; s[5] = s[5] + c.outV; s[6] = s[6] + c.bnd;
+    s[0] = s[0] + c.inflow; s[1] = s[1] + c.rain; s[2] = s[2] + c.soak; s[3] = s[3] + c.drain; s[4] = s[4] + c.river; s[5] = s[5] + c.outV; s[6] = s[6] + c.bnd; s[7] = s[7] + c.pumped;
     acc[i] = Acc(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
   }
-  for (var k = 0u; k < 7u; k = k + 1u) { part[lid.x * 7u + k] = s[k]; }
+  for (var k = 0u; k < 8u; k = k + 1u) { part[lid.x * 8u + k] = s[k]; }
   workgroupBarrier();
   var w = 128u;
   loop {
     if (w == 0u) { break; }
-    if (lid.x < w) { for (var k = 0u; k < 7u; k = k + 1u) { part[lid.x * 7u + k] = part[lid.x * 7u + k] + part[(lid.x + w) * 7u + k]; } }
+    if (lid.x < w) { for (var k = 0u; k < 8u; k = k + 1u) { part[lid.x * 8u + k] = part[lid.x * 8u + k] + part[(lid.x + w) * 8u + k]; } }
     workgroupBarrier();
     w = w / 2u;
   }
   if (lid.x == 0u) {
     let slot = min(u32(gl[O_batchIdx]), MAX_SLOTS - 1u) * SLOT;
     for (var k = 0u; k < 7u; k = k + 1u) { ring[slot + d * SLOT_D + k] = part[k]; }
+    ring[slot + d * SLOT_D + 9u] = part[7]; // pumped by stations
   }
 }`;
 
@@ -542,6 +551,7 @@ export class GpuFloodEngine extends FloodEngine {
   private causeBuf: GPUBuffer;
   private ringBuf: GPUBuffer;
   private bndBuf: GPUBuffer | null = null;
+  private pumpBuf: GPUBuffer;
   private readBack: GPUBuffer;
   private groups: Groups;
   private parity = 0; // which of the two face-flow buffers holds the latest flows
@@ -624,6 +634,7 @@ export class GpuFloodEngine extends FloodEngine {
       else for (let i = 0; i < n; i++) zw[o + i] = z.mask[i] ? 1 : 0;
     });
     const zone = buf(zw, STORAGE, 'rain zones');
+    this.pumpBuf = buf(n * 8, STORAGE | COPY_DST, 'pumping stations');
     const bands = new Float32Array(n * M * 2);
     for (let j = 0; j < n * M; j++) { bands[j * 2] = this.bandStart[j]; bands[j * 2 + 1] = this.bandTime[j]; }
     this.bandBuf = buf(bands, STORAGE | COPY_SRC, 'flood timing');
@@ -652,7 +663,7 @@ export class GpuFloodEngine extends FloodEngine {
       clock: bg('clock', [D, GL, this.fdmBuf]),
       // parity p: flows read from buffer p, written to the other one (and the water balance reads that one)
       flux: [bg('flux', [D, GL, this.fdmBuf, C, S, sills, qa, qb]), bg('flux', [D, GL, this.fdmBuf, C, S, sills, qb, qa])],
-      cont: [bg('cont', [D, GL, C, S, tab, qb, acc, zone]), bg('cont', [D, GL, C, S, tab, qa, acc, zone])],
+      cont: [bg('cont', [D, GL, C, S, tab, qb, acc, zone, this.pumpBuf]), bg('cont', [D, GL, C, S, tab, qa, acc, zone, this.pumpBuf])],
       bnd: this.bndBuf ? bg('bnd', [D, GL, C, S, tab, this.bndBuf, acc]) : null,
       spill: bg('spill', [D, GL, C, S, tab]),
       stats: bg('stats', [D, GL, C, S, tab, this.bandBuf, this.causeBuf]),
@@ -662,6 +673,14 @@ export class GpuFloodEngine extends FloodEngine {
   }
 
   // ---------------------------------------------------------------- running
+  /** Turns pumps on (see FloodEngine.setPumps). */
+  override setPumps(rate: Float32Array, base: Float32Array) {
+    super.setPumps(rate, base);
+    const d = new Float32Array(this.n * 2);
+    for (let i = 0; i < this.n; i++) { d[i * 2] = rate[i]; d[i * 2 + 1] = base[i]; }
+    this.device.queue.writeBuffer(this.pumpBuf, 0, d);
+  }
+
   /** Synchronous stepping is not available on the GPU. */
   override advance(): void { throw new Error('Use advanceAsync with the GPU engine'); }
 
@@ -751,7 +770,7 @@ export class GpuFloodEngine extends FloodEngine {
       for (let d = 0; d < nd; d++) {
         const o = s + d * SLOT_D;
         tot.rain += r[o + 1] * area; tot.soaked += r[o + 2] * area; tot.drained += r[o + 3] * area; tot.river += r[o + 4] * area;
-        tot.outflow += r[o + 5]; tot.inflow += r[o + 6] * area;
+        tot.outflow += r[o + 5]; tot.inflow += r[o + 6] * area; tot.pumped += r[o + 9] * area;
         if (d === 0) { tot.sink += r[o] * area; continue; } // drains outside Bangkok: the water leaves the model
         this.accIn[d] += r[o] * area;
         this.accPump[d] += r[o + 7]; tot.pumped += r[o + 7];

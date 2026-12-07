@@ -160,7 +160,12 @@ export class FloodEngine {
   protected accT = 0;
   protected accSteps = 0;
   totals: Totals = { rain: 0, soaked: 0, drained: 0, pumped: 0, spilled: 0, outflow: 0, river: 0, sink: 0, inflow: 0, surface: 0, storage: 0 };
-  private sums = new Float64Array(5);
+  private sums = new Float64Array(6);
+  /** pumping stations: capacity per cell (m/s over the cell) and the volume they pump down to (new water only) */
+  protected pumpRate: Float32Array | null = null;
+  protected pumpBase: Float32Array | null = null;
+  /** Turns pumps on: they take water above `base` (volume per cell, m) at up to `rate` (m/s over the cell). */
+  setPumps(rate: Float32Array, base: Float32Array) { this.pumpRate = rate; this.pumpBase = base; }
   private causeQueue: Uint32Array;
   protected pumpEff: number;
   protected backflow: Float32Array;
@@ -370,7 +375,7 @@ export class FloodEngine {
     inflow.fill(0);
 
     const sums = this.sums;
-    continuity(nx, ny, M, dx, dy, dt, V, eta, this.seg, g.tEta, g.tVol, this.tInv, this.segLo, this.segHi, this.segE, this.segS, this.maxV, this.qx, this.qy, fixed, this.rainNow, this.soilS, this.cumRain, this.cumQ, this.inletBase, g.district, backflow, inflow, sums, rows, c.sources ?? null);
+    continuity(nx, ny, M, dx, dy, dt, V, eta, this.seg, g.tEta, g.tVol, this.tInv, this.segLo, this.segHi, this.segE, this.segS, this.maxV, this.qx, this.qy, fixed, this.rainNow, this.soilS, this.cumRain, this.cumQ, this.inletBase, g.district, backflow, inflow, sums, rows, c.sources ?? null, this.pumpRate, this.pumpBase);
     for (let d = 0; d < nd; d++) inflow[d] *= area;
     let outVol = 0;
     const qx = this.qx, qy = this.qy;
@@ -446,7 +451,7 @@ export class FloodEngine {
     this.accT += dt;
     this.accSteps++;
     const tot = this.totals;
-    tot.rain += sums[0] * area; tot.soaked += sums[1] * area; tot.drained += sums[2] * area; tot.river += sums[3] * area; tot.inflow += sums[4] * area;
+    tot.rain += sums[0] * area; tot.soaked += sums[1] * area; tot.drained += sums[2] * area; tot.river += sums[3] * area; tot.inflow += sums[4] * area; tot.pumped += sums[5] * area;
     tot.pumped += pumped; tot.spilled += spilled; tot.outflow += outVol; tot.sink += inflow[0];
 
     this.statsClock += dt;
@@ -758,10 +763,10 @@ function continuity(
   tEta: Float32Array, tVol: Float32Array, tInv: Float64Array, segLo: Float64Array, segHi: Float64Array, segE: Float64Array, segS: Float64Array,
   maxV: Float64Array, qx: Float64Array, qy: Float64Array, fixed: Uint8Array,
   rainNow: Float32Array, soilS: Float32Array, cumRain: Float32Array, cumQ: Float64Array, inlet: Float32Array, district: Uint8Array, backflow: Float32Array, inflow: Float64Array, sums: Float64Array,
-  rows: RowFlags, src: Float32Array | null,
+  rows: RowFlags, src: Float32Array | null, pumpRate: Float32Array | null, pumpBase: Float32Array | null,
 ) {
   const wet = rows.wet, fixedRow = rows.fixed, rainRow = rows.rain, srcRow = rows.src, dX = rows.dirtyX, dY = rows.dirtyY;
-  let rainVol = 0, soakVol = 0, drainVol = 0, riverVol = 0, srcVol = 0;
+  let rainVol = 0, soakVol = 0, drainVol = 0, riverVol = 0, srcVol = 0, pumpVol = 0;
   const kx = dt / dx, ky = dt / dy;
   const M1 = M - 1;
   for (let y = 0; y < ny; y++) {
@@ -798,6 +803,12 @@ function continuity(
           drainVol += take;
         }
       }
+      // pumping stations take new flood water (above the level they pump down to) out to the rivers
+      if (pumpRate !== null && pumpRate[i] > 0 && v > pumpBase![i]) {
+        const take = Math.min(v - pumpBase![i], pumpRate[i] * dt);
+        v -= take;
+        pumpVol += take;
+      }
       if (v > 0) {
         if (v > maxV[i]) maxV[i] = v;
         rowWet = 1;
@@ -816,7 +827,7 @@ function continuity(
     }
     wet[y] = rowWet;
   }
-  sums[0] = rainVol; sums[1] = soakVol; sums[2] = drainVol; sums[3] = riverVol; sums[4] = srcVol;
+  sums[0] = rainVol; sums[1] = soakVol; sums[2] = drainVol; sums[3] = riverVol; sums[4] = srcVol; sums[5] = pumpVol;
 }
 
 /** Fill a mask with the cells whose centres fall inside the polygon rings (lon/lat). */
