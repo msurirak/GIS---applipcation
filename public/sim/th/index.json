@@ -16,6 +16,7 @@
     "en": "Phra Nakhon Si Ayutthaya Province",
     "th": "จังหวัดพระนครศรีอยุธยา"
    },
+   "region": "central",
    "lon0": 100,
    "lat1": 14.45,
    "size": 0.5,
@@ -23,8 +24,8 @@
    "cy0": 282,
    "cells": 90000,
    "proneKm2": 2581,
-   "bytes": 4085160,
-   "biggestRiverKm2": 117986
+   "bytes": 4109656,
+   "biggestRiverKm2": 117904
   },
   {
    "id": "p2",
@@ -32,6 +33,7 @@
     "en": "Chachoengsao Province",
     "th": "จังหวัดฉะเชิงเทรา"
    },
+   "region": "east",
    "lon0": 100.75,
    "lat1": 14,
    "size": 0.5,
@@ -39,8 +41,8 @@
    "cy0": 300,
    "cells": 90000,
    "proneKm2": 1777,
-   "bytes": 3988720,
-   "biggestRiverKm2": 25474
+   "bytes": 4007284,
+   "biggestRiverKm2": 16475
   },
   {
    "id": "p3",
@@ -48,6 +50,7 @@
     "en": "Phitsanulok Province",
     "th": "จังหวัดพิษณุโลก"
    },
+   "region": "central",
    "lon0": 99.9,
    "lat1": 17.05,
    "size": 0.5,
@@ -55,8 +58,8 @@
    "cy0": 178,
    "cells": 90000,
    "proneKm2": 1370,
-   "bytes": 4248935,
-   "biggestRiverKm2": 40694
+   "bytes": 4255351,
+   "biggestRiverKm2": 21451
   },
   {
    "id": "p4",
@@ -64,6 +67,7 @@
     "en": "Phra Nakhon Si Ayutthaya Province",
     "th": "จังหวัดพระนครศรีอยุธยา"
    },
+   "region": "central",
    "lon0": 100.5,
    "lat1": 14.5,
    "size": 0.5,
@@ -71,8 +75,8 @@
    "cy0": 280,
    "cells": 90000,
    "proneKm2": 1340,
-   "bytes": 4220253,
-   "biggestRiverKm2": 117905
+   "bytes": 4182339,
+   "biggestRiverKm2": 155064
   },
   {
    "id": "p5",
@@ -80,6 +84,7 @@
     "en": "Sing Buri Province",
     "th": "จังหวัดสิงห์บุรี"
    },
+   "region": "central",
    "lon0": 100.2,
    "lat1": 15,
    "size": 0.5,
@@ -87,8 +92,8 @@
    "cy0": 260,
    "cells": 90000,
    "proneKm2": 1138,
-   "bytes": 4147007,
-   "biggestRiverKm2": 117952
+   "bytes": 4163065,
+   "biggestRiverKm2": 117748
   },
   {
    "id": "p6",
@@ -96,6 +101,7 @@
     "en": "Nakhon Sawan Province",
     "th": "จังหวัดนครสวรรค์"
    },
+   "region": "central",
    "lon0": 100,
    "lat1": 16.1,
    "size": 0.5,
@@ -103,40 +109,25 @@
    "cy0": 216,
    "cells": 90000,
    "proneKm2": 1021,
-   "bytes": 4039444,
-   "biggestRiverKm2": 188914
+   "bytes": 4023457,
+   "biggestRiverKm2": 109177
   },
   {
    "id": "p7",
    "name": {
-    "en": "Prachin Buri Province",
-    "th": "จังหวัดปราจีนบุรี"
+    "en": "Nakhon Ratchasima Province",
+    "th": "จังหวัดนครราชสีมา"
    },
-   "lon0": 101.25,
-   "lat1": 14.1,
+   "region": "northeast",
+   "lon0": 102.3,
+   "lat1": 15.55,
    "size": 0.5,
-   "cx0": 158,
-   "cy0": 296,
+   "cx0": 200,
+   "cy0": 238,
    "cells": 90000,
-   "proneKm2": 837,
-   "bytes": 4255440,
-   "biggestRiverKm2": 12737
-  },
-  {
-   "id": "p8",
-   "name": {
-    "en": "Nakhon Pathom Province",
-    "th": "จังหวัดนครปฐม"
-   },
-   "lon0": 100,
-   "lat1": 13.95,
-   "size": 0.5,
-   "cx0": 108,
-   "cy0": 302,
-   "cells": 90000,
-   "proneKm2": 726,
-   "bytes": 3848834,
-   "biggestRiverKm2": 620619
+   "proneKm2": 666,
+   "bytes": 4073203,
+   "biggestRiverKm2": 13717
   }
  ],
  "inflows": [
