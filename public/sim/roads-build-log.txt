@@ -1,14 +1,14 @@
-[0 s] OpenStreetMap extract of 2026-12-06
-[13 s] Bangkok: ground and the 30 m elevation loaded
-[19 s] bangkok: 244753 road pieces
-[22 s] Bangkok roads (OpenStreetMap 2026-12-06): 229748 pieces, about 50897 km of 30 m road pixels; roads.bin 3.3 MB
-[22 s] road pixels at least 0.3 m above the model ground: 6%
-[22 s] motorway pixels on a viaduct not tagged as a bridge (read over 4 m): 149
-[22 s]   motorway         43102 pixels, 18% raised, mean raise 1.04 m (cap 3 m)
-[22 s]   trunk            21727 pixels, 44% raised, mean raise 1.11 m (cap 3 m)
-[22 s]   primary          73152 pixels, 45% raised, mean raise 1.07 m (cap 2 m)
-[22 s]   secondary        89453 pixels, 53% raised, mean raise 0.94 m (cap 1.5 m)
-[22 s]   tertiary         68689 pixels, 0% raised, mean raise 0.00 m (cap 1 m)
-[22 s]   unclassified     54976 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
-[22 s]   residential    1343265 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
-[22 s] done
+[12 s] OpenStreetMap extract of 2026-12-06
+[16 s] Bangkok: ground and the 30 m elevation loaded
+[23 s] bangkok: 244753 road pieces
+[26 s] Bangkok roads (OpenStreetMap 2026-12-06): 229748 pieces, 1694364 road pixels
+[26 s] road pixels standing above the ground: 5.8%; motorway pixels on a viaduct not tagged as a bridge: 149
+[26 s]   motorway         43102 pixels, 18% raised, mean raise 1.04 m (cap 3 m)
+[26 s]   trunk            21727 pixels, 44% raised, mean raise 1.11 m (cap 3 m)
+[26 s]   primary          73152 pixels, 45% raised, mean raise 1.07 m (cap 2 m)
+[26 s]   secondary        89453 pixels, 53% raised, mean raise 0.94 m (cap 1.5 m)
+[26 s]   tertiary         68689 pixels, 0% raised, mean raise 0.00 m (cap 1 m)
+[26 s]   unclassified     54976 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+[26 s]   residential    1343265 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+[26 s] about 50897 km of 30 m road pixels; roads.bin 3.4 MB
+[26 s] done
