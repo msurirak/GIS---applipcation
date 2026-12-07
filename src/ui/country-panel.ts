@@ -5,7 +5,7 @@ import { pick } from '../i18n.ts';
 import { state, remember, type CountryCfg } from '../store.ts';
 import { type Ctx, fmt, fmtDepth } from '../ctx.ts';
 import { sec, renderPanel } from './panels.ts';
-import { loadRain24h } from '../data/live.ts';
+import { loadRain24h, loadThaiPumps } from '../data/live.ts';
 import { DEPTH_STOPS } from '../map/country-layer.ts';
 import { patchLabel, type CountryPatchInfo, type CountryScenario } from '../sim/country.ts';
 
@@ -38,6 +38,46 @@ export function showCountryFrame(ctx: Ctx, k = frame) {
   ctx.maps.country.draw(r.info, r.frames[frame] ?? null);
 }
 
+// ---------------------------------------------------------------- pumping stations
+// Drainage-type stations (drainage, mobile units, pumping gates, mixed use) with an exact location drain at
+// their listed rate, or at a typical rate taken from the listed ones; the rest are shown on the map only.
+const DRAINS = new Set(['drainage', 'gate', 'mixed', 'mobile']);
+interface PumpPlan { list: { lon: number; lat: number; q: number }[]; listed: number; typical: number; median: number; small: number; approx: number; shownOnly: number; total: number; failed: string[] }
+let plan: PumpPlan | null = null;
+let planErr = '';
+async function pumpPlan(): Promise<PumpPlan | null> {
+  if (plan) return plan;
+  try {
+    const d = await loadThaiPumps();
+    const caps = d.features.filter((f) => f.properties.kind === 'drainage' && (f.properties.cap ?? 0) > 0).map((f) => f.properties.cap!).sort((a, b) => a - b);
+    const median = caps.length ? caps[caps.length >> 1] : 3, small = caps.length ? caps[Math.floor(caps.length / 4)] : 1;
+    const p: PumpPlan = { list: [], listed: 0, typical: 0, median, small, approx: 0, shownOnly: 0, total: 0, failed: d.sources.filter((s) => !s.ok).map((s) => s.title || s.id) };
+    for (const f of d.features) {
+      const x = f.properties, count = x.count || 1;
+      p.total += count;
+      if (!DRAINS.has(x.kind)) { p.shownOnly += count; continue; }
+      if (x.loc !== 'exact') { p.approx += count; continue; }
+      const listed = (x.cap ?? 0) > 0;
+      const q = listed ? x.cap! : x.kind === 'mobile' ? small : median;
+      if (listed) p.listed += count; else p.typical += count;
+      p.list.push({ lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], q: q * count });
+    }
+    plan = p;
+    return p;
+  } catch (e) {
+    planErr = String((e as Error)?.message || e);
+    return null;
+  }
+}
+
+function pumpNote(): string {
+  if (!plan) return planErr ? L(`The pumping stations could not be loaded: ${planErr}`, `โหลดสถานีสูบน้ำไม่ได้: ${planErr}`) : L('Loading the pumping stations…', 'กำลังโหลดสถานีสูบน้ำ…');
+  const p = plan, drain = p.listed + p.typical;
+  const en = `${fmt(drain)} drainage stations drain: ${fmt(p.listed)} at their listed rate, ${fmt(p.typical)} at a typical rate (${fmt(p.median, 1)} m³/s, the median of the listed ones; mobile units ${fmt(p.small, 2)} m³/s, the lowest quarter). ${fmt(p.shownOnly)} irrigation, water-supply or unknown-use stations and ${fmt(p.approx)} with only an approximate location are on the map but do not drain. They pump new flood water out to the rivers.`;
+  const th = `สถานีระบายน้ำ ${fmt(drain)} แห่งสูบน้ำออก: ${fmt(p.listed)} แห่งตามอัตราที่ระบุ ${fmt(p.typical)} แห่งใช้อัตราทั่วไป (${fmt(p.median, 1)} ลบ.ม./วินาที ค่ากลางของที่ระบุ; หน่วยเคลื่อนที่ ${fmt(p.small, 2)} ลบ.ม./วินาที ค่าควอร์ไทล์ล่าง) สถานีชลประทาน ประปา หรือไม่ทราบการใช้งาน ${fmt(p.shownOnly)} แห่ง และ ${fmt(p.approx)} แห่งที่ทราบตำแหน่งโดยประมาณ แสดงบนแผนที่แต่ไม่สูบ สถานีสูบน้ำท่วมใหม่ลงแม่น้ำ`;
+  return L(en, th) + (p.failed.length ? L(` (Not loaded right now: ${p.failed.join(', ')}.)`, ` (ขณะนี้โหลดไม่ได้: ${p.failed.join(', ')})`) : '');
+}
+
 function stopPlay() { if (playTimer !== null) { clearInterval(playTimer); playTimer = null; } }
 
 async function scenarioFor(ctx: Ctx): Promise<CountryScenario | null> {
@@ -49,7 +89,7 @@ async function scenarioFor(ctx: Ctx): Promise<CountryScenario | null> {
       const wet = gauges.filter((g) => g.mm > 0);
       const top = wet.reduce((a, g) => (g.mm > a ? g.mm : a), 0);
       liveNote = L(`${fmt(gauges.length)} gauges, ${fmt(wet.length)} with rain, wettest ${fmt(top)} mm`, `สถานีวัดฝน ${fmt(gauges.length)} แห่ง มีฝน ${fmt(wet.length)} แห่ง มากสุด ${fmt(top)} มม.`);
-      return { hours, rain: { kind: 'live', gauges }, ground: c.ground, patch: c.patch };
+      return { hours, rain: { kind: 'live', gauges }, ground: c.ground, patch: c.patch, pumps: c.pumps ? (await pumpPlan())?.list : undefined };
     } catch {
       liveNote = L('Could not load the live rain from ThaiWater just now.', 'โหลดฝนสดจาก ThaiWater ไม่ได้ในขณะนี้');
       renderPanel();
@@ -57,11 +97,12 @@ async function scenarioFor(ctx: Ctx): Promise<CountryScenario | null> {
       return null;
     }
   }
-  return { hours, rain: { kind: 'uniform', mm: c.rain, overH: 24 }, ground: c.ground, patch: c.patch };
+  return { hours, rain: { kind: 'uniform', mm: c.rain, overH: 24 }, ground: c.ground, patch: c.patch, pumps: c.pumps ? (await pumpPlan())?.list : undefined };
 }
 
 export function countryPanel(ctx: Ctx): HTMLElement {
   lastCtx = ctx;
+  if (!plan && !planErr) void pumpPlan().then(() => renderPanel());
   const cc = ctx.country, st = cc.status, idx = cc.index, c = state.countryCfg;
   allPatches = idx?.patches ?? [];
   const frag = h('div', null);
@@ -98,6 +139,10 @@ export function countryPanel(ctx: Ctx): HTMLElement {
     h('p', { class: 'note' }, L('Assumed: how much rain soaks in (curve number 70 / 80 / 90).', 'สมมติ: ปริมาณฝนที่ซึมลงดิน (ค่า CN 70 / 80 / 90)'))),
     field(L('Fine area (180 m cells)', 'พื้นที่ละเอียด (ช่อง 180 ม.)'), patchSel,
       h('p', { class: 'note' }, prepNote || L('Orange squares on the map: where the most land lies within 2 m of a big river. Click one to pick it.', 'กรอบสีส้มบนแผนที่: พื้นที่ที่มีที่ดินสูงไม่เกิน 2 ม. จากแม่น้ำใหญ่มากที่สุด คลิกเพื่อเลือก'))),
+    field(L('Pumping stations', 'สถานีสูบน้ำ'), seg<'on' | 'off'>([
+      { v: 'on', label: L('Drainage pumps on', 'เปิดเครื่องสูบระบายน้ำ') }, { v: 'off', label: L('Off', 'ปิด') },
+    ], c.pumps ? 'on' : 'off', (v) => { c.pumps = v === 'on'; save(); renderPanel(); }),
+    h('p', { class: 'note' }, c.pumps ? pumpNote() : L('Pumps off: see how far the water goes without them.', 'ปิดเครื่องสูบ: ดูว่าน้ำจะท่วมแค่ไหนถ้าไม่มีการสูบ'))),
     field(L('How long', 'ระยะเวลา'), seg<CountryCfg['days']>([
       { v: 1, label: L('1 day', '1 วัน') }, { v: 2, label: L('2 days', '2 วัน') }, { v: 3, label: L('3 days', '3 วัน') },
     ], c.days, (v) => { c.days = v; save(); renderPanel(); })),
@@ -137,6 +182,7 @@ export function countryPanel(ctx: Ctx): HTMLElement {
         h('div', { class: 'stat' }, h('div', { class: 'k' }, L('Water depth: 9 in 10 flooded places under', 'ความลึกน้ำ: 9 ใน 10 ของพื้นที่ท่วมไม่เกิน')), h('div', { class: 'v' }, s.floodedKm2 > 1 || (s.patchKm2 ?? 0) > 1 ? fmtDepth(s.depth90) : '–')),
         patch && s.patchKm2 !== null ? h('div', { class: 'stat' }, h('div', { class: 'k' }, L(`In ${patchName(patch)} (fine cells)`, `ใน${patchName(patch)} (ช่องละเอียด)`)), h('div', { class: 'v' }, `${fmt(s.patchKm2, 1)} km²`)) : null,
         h('div', { class: 'stat' }, h('div', { class: 'k' }, L('Rain so far', 'ฝนสะสม')), h('div', { class: 'v' }, `${fmt(s.rainM3 / 1e9, 2)} ${L('km³', 'ลบ.กม.')}`)),
+        r.scenario.pumps?.length ? h('div', { class: 'stat' }, h('div', { class: 'k' }, patch ? L(`Pumped out in ${patchName(patch)}`, `สูบออกใน${patchName(patch)}`) : L('Pumped out by stations', 'สถานีสูบน้ำสูบออก')), h('div', { class: 'v' }, `${fmt(s.pumpedM3 / 1e6, 1)} ${L('million m³', 'ล้าน ลบ.ม.')}`)) : null,
       ),
       h('div', { class: 'note', style: 'margin-top:8px' }, L('Water depth on newly flooded land (more than 10 cm; rivers at their usual level are not counted). Paler cells are only partly under water.', 'ความลึกน้ำบนพื้นที่ที่ท่วมใหม่ (เกิน 10 ซม. ไม่นับแม่น้ำที่ระดับปกติ) ช่องสีจางคือท่วมบางส่วน')),
       h('div', { class: 'row', style: 'gap:4px;flex-wrap:wrap;margin-top:4px' }, ...DEPTH_STOPS.map((d) => h('span', { class: 'chip', style: `background:${d.css};color:${d.m >= 1 ? '#fff' : '#0b2540'}` }, d.m >= 1 ? `${d.m} m` : `${Math.round(d.m * 100)} cm`))),

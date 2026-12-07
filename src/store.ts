@@ -2,9 +2,9 @@ import type { Lang } from './i18n.ts';
 import { defaultScenario, type Scenario } from './sim/presets.ts';
 
 /** Thailand mode's settings */
-export interface CountryCfg { rain: 'live' | 50 | 100 | 200; ground: 'dry' | 'normal' | 'wet'; days: 1 | 2 | 3; patch: string | null }
+export interface CountryCfg { rain: 'live' | 50 | 100 | 200; ground: 'dry' | 'normal' | 'wet'; days: 1 | 2 | 3; patch: string | null; pumps: boolean }
 function readCountryCfg(): CountryCfg {
-  const d: CountryCfg = { rain: 'live', ground: 'normal', days: 2, patch: null };
+  const d: CountryCfg = { rain: 'live', ground: 'normal', days: 2, patch: null, pumps: true };
   try { return { ...d, ...JSON.parse(localStorage.getItem('bfs.country') || '{}') }; } catch { return d; }
 }
 

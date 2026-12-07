@@ -289,6 +289,8 @@ async function boot() {
     if (!state.country) return;
     country.start();
     maps.setCountry(true);
+    // the pumping stations the model uses are on the map in this mode
+    if (!state.extra.thPumps) { state.extra.thPumps = true; maps.extra.setVisible('thPumps', true); }
     if (country.index) maps.country.showPatches(country.index.patches, state.countryCfg.patch, state.lang);
     showCountryFrame(ctx);
   };
