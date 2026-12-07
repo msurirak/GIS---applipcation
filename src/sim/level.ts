@@ -15,7 +15,7 @@ export interface FineMeta { nx: number; ny: number; lon0: number; lat1: number; 
 /** Where a level sits on the 30 m terrain. `sub` > 1 = cells smaller than a 30 m pixel (15 m or
  *  10 m): the level then runs on ground interpolated from the 30 m pixels, `factor` is 1 and a
  *  cell covers 1/sub of a pixel side. */
-export interface LevelGeom { name: 'city' | 'detail'; factor: Factor; fx0: number; fy0: number; nx: number; ny: number; sub?: Sub }
+export interface LevelGeom { name: 'city' | 'detail' | 'country' | 'patch'; factor: Factor; fx0: number; fy0: number; nx: number; ny: number; sub?: Sub }
 export type Sub = 1 | 2 | 3;
 
 export interface Level extends LevelGeom {
@@ -37,7 +37,7 @@ export interface Level extends LevelGeom {
   tVol: Float32Array; // n*M water volume at those levels, as metres over the whole cell
   top: Float32Array; // volume added per metre of rise once every pixel is wet
   // land that is not pond, lake or river: used for flooded area, depth figures and the map
-  sN: Uint8Array; // number of such pixels in the cell
+  sN: Uint8Array | Uint16Array; // number of such pixels in the cell
   sEta: Float32Array; // n*M their heights at the breakpoint ranks (m)
   zRef: Float32Array; // 10th percentile of their heights (m); "flooded" = level 10 cm above it
   landArea: Float32Array; // m2 of such land in the cell
@@ -141,16 +141,23 @@ export function buildAnyLevel(fine: Fine, fm: FineMeta, geom: LevelGeom, opts: L
 export interface LevelOptions {
   crest: number; // top of the river flood walls (m)
   sigma: Float32Array; // usable share of the surface per district id (index 0 = outside Bangkok)
+  /** breakpoints per storage table (default by factor) */
+  M?: number;
+  /** lanes per face (default: one per pixel row). Fewer lanes keep the lowest sill of every group of
+   *  pixel rows, so water starts to cross at the same height and the wet width is at most one group too wide. */
+  lanes?: number;
+  /** sill between sea and land cells (m); default 1.2 (Bangkok's coastal embankment), null = none */
+  coastWall?: number | null;
 }
 
 export function buildLevel(fine: Fine, fm: FineMeta, geom: LevelGeom, opts: LevelOptions): Level {
-  const f = geom.factor, f2 = f * f, M = FACTOR_M[f], L = f;
+  const f = geom.factor, f2 = f * f, M = opts.M ?? FACTOR_M[f as Factor], L = f;
   const { nx, ny } = geom, n = nx * ny;
   const FX = fine.nx;
   const cellArea = fm.dx * f * fm.dy * f;
   const district = new Uint8Array(n), fixed = new Uint8Array(n), canalFrac = new Float32Array(n), sig = new Float32Array(n);
   const zLow = new Float32Array(n), tEta = new Float32Array(n * M), tVol = new Float32Array(n * M), top = new Float32Array(n);
-  const sN = new Uint8Array(n), sEta = new Float32Array(n * M), zRef = new Float32Array(n), landArea = new Float32Array(n);
+  const sN = f2 > 255 ? new Uint16Array(n) : new Uint8Array(n), sEta = new Float32Array(n * M), zRef = new Float32Array(n), landArea = new Float32Array(n);
   const crest = opts.crest;
   /** height the model uses for a pixel: flood walls are at least as high as their crest */
   const zAt = (p: number) => { const v = fine.z[p] / 100; return (fine.w[p] & W_DIKE) && v < crest ? crest : v; };
@@ -236,7 +243,7 @@ export function buildLevel(fine: Fine, fm: FineMeta, geom: LevelGeom, opts: Leve
   const wallRule = (a: number, b: number) => {
     const fa = fixed[a], fb = fixed[b];
     if ((fa === 1 && !fb) || (fb === 1 && !fa)) return crest; // continuous flood wall along the river
-    if ((fa === 2 && !fb) || (fb === 2 && !fa)) return 1.2; // coastal embankment
+    if (opts.coastWall !== null && ((fa === 2 && !fb) || (fb === 2 && !fa))) return opts.coastWall ?? 1.2; // coastal embankment
     return -Infinity;
   };
   for (let cy = 0; cy < ny; cy++) {
@@ -284,11 +291,25 @@ export function buildLevel(fine: Fine, fm: FineMeta, geom: LevelGeom, opts: Leve
     }
   }
 
-  return {
-    ...geom, sub: 1, n, M, L,
+  const out = {
+    ...geom, sub: 1 as Sub, n, M, L,
     dx: fm.dx * f, dy: fm.dy * f, lon0: fm.lon0 + geom.fx0 * fm.cell, lat1: fm.lat1 - geom.fy0 * fm.cell, cell: fm.cell * f,
     district, fixed, canalFrac, sig, zLow, tEta, tVol, top, sN, sEta, zRef, landArea, sillX, sillY,
   };
+  return opts.lanes && opts.lanes < L ? fewerLanes(out, opts.lanes) : out;
+}
+
+/** Same level with `lanes` lanes per face: lane j takes the lowest sill of the j-th group of sorted sills. */
+export function fewerLanes(lv: Level, lanes: number): Level {
+  const L = lv.L;
+  if (L % lanes) throw new Error(`lanes (${lanes}) must divide ${L}`);
+  const g = L / lanes;
+  const cut = (s: Float32Array) => {
+    const faces = s.length / L, o = new Float32Array(faces * lanes);
+    for (let f = 0; f < faces; f++) for (let j = 0; j < lanes; j++) o[f * lanes + j] = s[f * L + j * g];
+    return o;
+  };
+  return { ...lv, L: lanes, sillX: cut(lv.sillX), sillY: cut(lv.sillY) };
 }
 
 // ---------------------------------------------------------------- table lookups (also used by the renderer)

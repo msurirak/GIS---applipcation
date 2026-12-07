@@ -67,6 +67,14 @@ export interface EngineConfig {
   links: { a: number; b: number; w: number }[]; // canal links between neighbouring districts
   rain: EngineRainZone[];
   boundary?: EngineBoundary | null;
+  /** street drains on cells outside Bangkok's districts (m/s); default 20 mm/h, 0 for the country model */
+  outsideDrain?: number;
+  /** SCS curve number per cell, overriding the district's (0 = use the district's) */
+  cellCN?: Uint8Array | null;
+  /** water level per cell at the start (m; NaN or below the ground = dry), e.g. rivers at their usual level */
+  startLevel?: Float32Array | null;
+  /** water flowing in per cell (m/s over the cell), e.g. rivers entering from beyond the map */
+  sources?: Float32Array | null;
 }
 
 export const CAUSES = ['rain', 'clog', 'canal', 'river', 'lowland'] as const;
@@ -103,7 +111,7 @@ export interface EngineStats {
   startStorage: number; // m3 in the canals before the rain (for the water balance)
 }
 
-interface RowFlags { wet: Uint8Array; fixed: Uint8Array; rain: Uint8Array; dirtyX: Uint8Array; dirtyY: Uint8Array }
+interface RowFlags { wet: Uint8Array; fixed: Uint8Array; rain: Uint8Array; src: Uint8Array; dirtyX: Uint8Array; dirtyY: Uint8Array }
 
 export class FloodEngine {
   readonly g: Level;
@@ -152,7 +160,7 @@ export class FloodEngine {
   protected accT = 0;
   protected accSteps = 0;
   totals: Totals = { rain: 0, soaked: 0, drained: 0, pumped: 0, spilled: 0, outflow: 0, river: 0, sink: 0, inflow: 0, surface: 0, storage: 0 };
-  private sums = new Float64Array(4);
+  private sums = new Float64Array(5);
   private causeQueue: Uint32Array;
   protected pumpEff: number;
   protected backflow: Float32Array;
@@ -219,7 +227,7 @@ export class FloodEngine {
     for (let i = 0; i < n; i++) setSeg(i, 0, M, tE, tV, this.tInv, this.segLo, this.segHi, this.segE, this.segS);
     for (let i = 0; i < n; i++) {
       const d = district[i];
-      this.soilS[i] = 25.4 / config.districts[d].cn - 0.254; // S = 25400/CN - 254 mm, in metres
+      this.soilS[i] = 25.4 / (config.cellCN?.[i] || config.districts[d].cn) - 0.254; // S = 25400/CN - 254 mm, in metres
       if (this.fixed[i]) {
         fixedIdx.push(i);
         this.eta[i] = this.fixed[i] === 1 ? config.riverStage : config.seaLevel;
@@ -232,7 +240,7 @@ export class FloodEngine {
       const dd = config.districts[d];
       const cf = canalFrac[i];
       // canals take water much faster than street drains
-      this.inletBase[i] = d === 0 ? 20 / 3.6e6 : dd.inletCap * (1 - cf) + CANAL_RATE * cf;
+      this.inletBase[i] = d === 0 ? (config.outsideDrain ?? 20 / 3.6e6) : dd.inletCap * (1 - cf) + CANAL_RATE * cf;
       if (d) {
         allLists[d].push(i);
         if (cf > 0.05) spillLists[d].push(i);
@@ -243,12 +251,23 @@ export class FloodEngine {
     this.startStorage = this.storage.reduce((a, b) => a + b, 0);
     this.fixedList = Uint32Array.from(fixedIdx);
     this.causeQueue = new Uint32Array(n);
-    this.rows = { wet: new Uint8Array(ny), fixed: new Uint8Array(ny), rain: new Uint8Array(ny), dirtyX: new Uint8Array(ny).fill(1), dirtyY: new Uint8Array(ny + 1).fill(1) };
+    this.rows = { wet: new Uint8Array(ny), fixed: new Uint8Array(ny), rain: new Uint8Array(ny), src: new Uint8Array(ny), dirtyX: new Uint8Array(ny).fill(1), dirtyY: new Uint8Array(ny + 1).fill(1) };
+    if (config.sources) for (let i = 0; i < n; i++) if (config.sources[i] > 0 && !this.fixed[i]) this.rows.src[(i / nx) | 0] = 1;
     // river and sea cells only matter for their neighbours when they can spill over the walls
     const canSpill = config.riverStage > config.dikeCrest - 0.01 || config.seaLevel > 1.19;
     if (canSpill) for (const i of fixedIdx) this.rows.fixed[(i / nx) | 0] = 1;
     this.rows.wet.set(this.rows.fixed);
+    // water already there at the start (rivers at their usual level)
+    const sl = config.startLevel;
+    if (sl) for (let i = 0; i < n; i++) {
+      if (this.fixed[i] || !(sl[i] > level.zLow[i])) continue;
+      const v = this.volumeFor(i, sl[i]);
+      if (v > 0) { this.setVolume(i, v); this.startSurface += v * this.cellArea; }
+    }
   }
+
+  /** water on the ground at the start (m3), for the water balance */
+  startSurface = 0;
 
   private updateRain() {
     const { rain } = this.c;
@@ -351,7 +370,7 @@ export class FloodEngine {
     inflow.fill(0);
 
     const sums = this.sums;
-    continuity(nx, ny, M, dx, dy, dt, V, eta, this.seg, g.tEta, g.tVol, this.tInv, this.segLo, this.segHi, this.segE, this.segS, this.maxV, this.qx, this.qy, fixed, this.rainNow, this.soilS, this.cumRain, this.cumQ, this.inletBase, g.district, backflow, inflow, sums, rows);
+    continuity(nx, ny, M, dx, dy, dt, V, eta, this.seg, g.tEta, g.tVol, this.tInv, this.segLo, this.segHi, this.segE, this.segS, this.maxV, this.qx, this.qy, fixed, this.rainNow, this.soilS, this.cumRain, this.cumQ, this.inletBase, g.district, backflow, inflow, sums, rows, c.sources ?? null);
     for (let d = 0; d < nd; d++) inflow[d] *= area;
     let outVol = 0;
     const qx = this.qx, qy = this.qy;
@@ -427,7 +446,7 @@ export class FloodEngine {
     this.accT += dt;
     this.accSteps++;
     const tot = this.totals;
-    tot.rain += sums[0] * area; tot.soaked += sums[1] * area; tot.drained += sums[2] * area; tot.river += sums[3] * area;
+    tot.rain += sums[0] * area; tot.soaked += sums[1] * area; tot.drained += sums[2] * area; tot.river += sums[3] * area; tot.inflow += sums[4] * area;
     tot.pumped += pumped; tot.spilled += spilled; tot.outflow += outVol; tot.sink += inflow[0];
 
     this.statsClock += dt;
@@ -571,7 +590,7 @@ export class FloodEngine {
 
 // ---------------------------------------------------------------- statistics helpers (same maths as level.ts, inlined for speed)
 
-function shareBelowFast(g: Level, i: number, e: number) {
+export function shareBelowFast(g: Level, i: number, e: number) {
   const M = g.M, base = i * M, sE = g.sEta, ns = g.sN[i];
   if (e >= sE[base + M - 1]) return 1;
   let k = 0;
@@ -582,7 +601,7 @@ function shareBelowFast(g: Level, i: number, e: number) {
   return r >= ns ? 1 : r / ns;
 }
 
-function depthSumFast(g: Level, i: number, eta: number, thr: number) {
+export function depthSumFast(g: Level, i: number, eta: number, thr: number) {
   const M = g.M, base = i * M, sE = g.sEta, ns = g.sN[i];
   const e = eta - thr;
   const rk = ranksFor(ns, M);
@@ -739,15 +758,15 @@ function continuity(
   tEta: Float32Array, tVol: Float32Array, tInv: Float64Array, segLo: Float64Array, segHi: Float64Array, segE: Float64Array, segS: Float64Array,
   maxV: Float64Array, qx: Float64Array, qy: Float64Array, fixed: Uint8Array,
   rainNow: Float32Array, soilS: Float32Array, cumRain: Float32Array, cumQ: Float64Array, inlet: Float32Array, district: Uint8Array, backflow: Float32Array, inflow: Float64Array, sums: Float64Array,
-  rows: RowFlags,
+  rows: RowFlags, src: Float32Array | null,
 ) {
-  const wet = rows.wet, fixedRow = rows.fixed, rainRow = rows.rain, dX = rows.dirtyX, dY = rows.dirtyY;
-  let rainVol = 0, soakVol = 0, drainVol = 0, riverVol = 0;
+  const wet = rows.wet, fixedRow = rows.fixed, rainRow = rows.rain, srcRow = rows.src, dX = rows.dirtyX, dY = rows.dirtyY;
+  let rainVol = 0, soakVol = 0, drainVol = 0, riverVol = 0, srcVol = 0;
   const kx = dt / dx, ky = dt / dy;
   const M1 = M - 1;
   for (let y = 0; y < ny; y++) {
     // rows with no water, no rain and no water arriving from a neighbouring row stay dry
-    if (wet[y] === 0 && rainRow[y] === 0 && dX[y] === 0 && dY[y] === 0 && dY[y + 1] === 0) continue;
+    if (wet[y] === 0 && rainRow[y] === 0 && srcRow[y] === 0 && dX[y] === 0 && dY[y] === 0 && dY[y + 1] === 0) continue;
     let rowWet = fixedRow[y];
     const row = y * nx, frow = y * (nx + 1);
     for (let x = 0; x < nx; x++) {
@@ -755,6 +774,7 @@ function continuity(
       const div = (qx[fx] - qx[fx + 1]) * kx + (qy[i] - qy[i + nx]) * ky;
       if (fixed[i] !== 0) { riverVol += div; continue; }
       let v = V[i] + div;
+      if (src !== null && src[i] > 0) { const sv = src[i] * dt; v += sv; srcVol += sv; }
       const r = rainNow[i];
       if (r > 0) {
         // SCS curve number: Q(P) = (P - 0.2S)^2 / (P + 0.8S); this step's runoff is Q(P+dP) - Q(P)
@@ -796,7 +816,7 @@ function continuity(
     }
     wet[y] = rowWet;
   }
-  sums[0] = rainVol; sums[1] = soakVol; sums[2] = drainVol; sums[3] = riverVol;
+  sums[0] = rainVol; sums[1] = soakVol; sums[2] = drainVol; sums[3] = riverVol; sums[4] = srcVol;
 }
 
 /** Fill a mask with the cells whose centres fall inside the polygon rings (lon/lat). */
