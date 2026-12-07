@@ -25,7 +25,8 @@
    "cells": 90000,
    "proneKm2": 2564,
    "bytes": 4123766,
-   "biggestRiverKm2": 117904
+   "biggestRiverKm2": 117904,
+   "roadsBytes": 628437
   },
   {
    "id": "p2",
@@ -42,7 +43,8 @@
    "cells": 90000,
    "proneKm2": 1695,
    "bytes": 4051517,
-   "biggestRiverKm2": 16475
+   "biggestRiverKm2": 16475,
+   "roadsBytes": 808806
   },
   {
    "id": "p3",
@@ -59,7 +61,8 @@
    "cells": 90000,
    "proneKm2": 1365,
    "bytes": 4267179,
-   "biggestRiverKm2": 21451
+   "biggestRiverKm2": 21451,
+   "roadsBytes": 475413
   },
   {
    "id": "p4",
@@ -76,7 +79,8 @@
    "cells": 90000,
    "proneKm2": 1320,
    "bytes": 4194936,
-   "biggestRiverKm2": 155064
+   "biggestRiverKm2": 155064,
+   "roadsBytes": 839159
   },
   {
    "id": "p5",
@@ -93,7 +97,8 @@
    "cells": 90000,
    "proneKm2": 1115,
    "bytes": 4175385,
-   "biggestRiverKm2": 117748
+   "biggestRiverKm2": 117748,
+   "roadsBytes": 482228
   },
   {
    "id": "p6",
@@ -110,7 +115,8 @@
    "cells": 90000,
    "proneKm2": 987,
    "bytes": 4035391,
-   "biggestRiverKm2": 109177
+   "biggestRiverKm2": 109177,
+   "roadsBytes": 347212
   },
   {
    "id": "p7",
@@ -127,7 +133,8 @@
    "cells": 90000,
    "proneKm2": 246,
    "bytes": 4509492,
-   "biggestRiverKm2": 10202
+   "biggestRiverKm2": 10202,
+   "roadsBytes": 317740
   },
   {
    "id": "p8",
@@ -144,7 +151,8 @@
    "cells": 90000,
    "proneKm2": 662,
    "bytes": 4078713,
-   "biggestRiverKm2": 13717
+   "biggestRiverKm2": 13717,
+   "roadsBytes": 313755
   },
   {
    "id": "p9",
@@ -161,9 +169,18 @@
    "cells": 90000,
    "proneKm2": 156,
    "bytes": 5029504,
-   "biggestRiverKm2": 7749
+   "biggestRiverKm2": 7749,
+   "roadsBytes": 221525
   }
  ],
+ "roads": {
+  "osmDate": "2026-12-06",
+  "bytes": 2495830,
+  "km": 108063,
+  "raisedPixels": 339019,
+  "weirFaces": 5435,
+  "lanesRaised": 26208
+ },
  "inflows": [
   {
    "lon": 100.162,
@@ -315,6 +332,11 @@
    "name": "Patch names",
    "by": "© OpenStreetMap contributors (Nominatim)",
    "url": "https://nominatim.openstreetmap.org/"
+  },
+  {
+   "name": "Roads (extract of 2026-12-06)",
+   "by": "© OpenStreetMap contributors (ODbL), Geofabrik extract",
+   "url": "https://download.geofabrik.de/asia/thailand.html"
   }
  ]
 }

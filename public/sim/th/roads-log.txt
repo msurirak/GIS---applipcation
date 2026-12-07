@@ -1,0 +1,101 @@
+fine area p1 roads (OpenStreetMap 2026-12-06): 24524 pieces, 406739 road pixels
+road pixels standing above the ground: 5.9%; motorway pixels on a viaduct not tagged as a bridge: 0
+  motorway             0 pixels, 0% raised, mean raise 0.00 m (cap 3 m)
+  trunk             7262 pixels, 70% raised, mean raise 1.39 m (cap 3 m)
+  primary          13294 pixels, 66% raised, mean raise 1.08 m (cap 2 m)
+  secondary        14835 pixels, 68% raised, mean raise 1.04 m (cap 1.5 m)
+  tertiary         32147 pixels, 0% raised, mean raise 0.00 m (cap 1 m)
+  unclassified     67064 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+  residential     272137 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+  roads-p1.bin 0.63 MB
+fine area p2 roads (OpenStreetMap 2026-12-06): 40292 pieces, 505351 road pixels
+road pixels standing above the ground: 6.0%; motorway pixels on a viaduct not tagged as a bridge: 6
+  motorway          8536 pixels, 36% raised, mean raise 1.03 m (cap 3 m)
+  trunk            11708 pixels, 53% raised, mean raise 1.18 m (cap 3 m)
+  primary          12199 pixels, 56% raised, mean raise 0.93 m (cap 2 m)
+  secondary        25453 pixels, 56% raised, mean raise 0.91 m (cap 1.5 m)
+  tertiary         26808 pixels, 0% raised, mean raise 0.00 m (cap 1 m)
+  unclassified     56598 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+  residential     364049 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+  roads-p2.bin 0.81 MB
+fine area p3 roads (OpenStreetMap 2026-12-06): 17623 pieces, 281569 road pixels
+road pixels standing above the ground: 6.8%; motorway pixels on a viaduct not tagged as a bridge: 0
+  motorway             0 pixels, 0% raised, mean raise 0.00 m (cap 3 m)
+  trunk            10530 pixels, 73% raised, mean raise 1.25 m (cap 3 m)
+  primary           5408 pixels, 56% raised, mean raise 0.99 m (cap 2 m)
+  secondary        12651 pixels, 67% raised, mean raise 1.03 m (cap 1.5 m)
+  tertiary         21810 pixels, 0% raised, mean raise 0.00 m (cap 1 m)
+  unclassified     60188 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+  residential     170982 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+  roads-p3.bin 0.48 MB
+fine area p4 roads (OpenStreetMap 2026-12-06): 38221 pieces, 509366 road pixels
+road pixels standing above the ground: 7.5%; motorway pixels on a viaduct not tagged as a bridge: 29
+  motorway         11591 pixels, 26% raised, mean raise 0.99 m (cap 3 m)
+  trunk            16682 pixels, 57% raised, mean raise 1.09 m (cap 3 m)
+  primary          19873 pixels, 56% raised, mean raise 1.09 m (cap 2 m)
+  secondary        28940 pixels, 50% raised, mean raise 0.94 m (cap 1.5 m)
+  tertiary         35993 pixels, 0% raised, mean raise 0.00 m (cap 1 m)
+  unclassified     66248 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+  residential     330039 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+  roads-p4.bin 0.84 MB
+fine area p5 roads (OpenStreetMap 2026-12-06): 15287 pieces, 298849 road pixels
+road pixels standing above the ground: 8.1%; motorway pixels on a viaduct not tagged as a bridge: 0
+  motorway             0 pixels, 0% raised, mean raise 0.00 m (cap 3 m)
+  trunk             7853 pixels, 68% raised, mean raise 1.42 m (cap 3 m)
+  primary          10788 pixels, 61% raised, mean raise 1.20 m (cap 2 m)
+  secondary        18657 pixels, 66% raised, mean raise 1.03 m (cap 1.5 m)
+  tertiary         38111 pixels, 0% raised, mean raise 0.00 m (cap 1 m)
+  unclassified     56007 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+  residential     167433 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+  roads-p5.bin 0.48 MB
+fine area p6 roads (OpenStreetMap 2026-12-06): 11542 pieces, 205031 road pixels
+road pixels standing above the ground: 7.5%; motorway pixels on a viaduct not tagged as a bridge: 0
+  motorway             0 pixels, 0% raised, mean raise 0.00 m (cap 3 m)
+  trunk             6133 pixels, 66% raised, mean raise 1.35 m (cap 3 m)
+  primary           5561 pixels, 60% raised, mean raise 1.13 m (cap 2 m)
+  secondary        11307 pixels, 70% raised, mean raise 1.02 m (cap 1.5 m)
+  tertiary         24054 pixels, 0% raised, mean raise 0.00 m (cap 1 m)
+  unclassified     39587 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+  residential     118389 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+  roads-p6.bin 0.35 MB
+fine area p7 roads (OpenStreetMap 2026-12-06): 11454 pieces, 168911 road pixels
+road pixels standing above the ground: 11.1%; motorway pixels on a viaduct not tagged as a bridge: 0
+  motorway             0 pixels, 0% raised, mean raise 0.00 m (cap 3 m)
+  trunk             6496 pixels, 53% raised, mean raise 1.48 m (cap 3 m)
+  primary           6464 pixels, 63% raised, mean raise 1.34 m (cap 2 m)
+  secondary        15862 pixels, 71% raised, mean raise 1.13 m (cap 1.5 m)
+  tertiary         13862 pixels, 0% raised, mean raise 0.00 m (cap 1 m)
+  unclassified     27701 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+  residential      98526 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+  roads-p7.bin 0.32 MB
+fine area p8 roads (OpenStreetMap 2026-12-06): 9666 pieces, 178716 road pixels
+road pixels standing above the ground: 6.4%; motorway pixels on a viaduct not tagged as a bridge: 0
+  motorway             0 pixels, 0% raised, mean raise 0.00 m (cap 3 m)
+  trunk             8047 pixels, 63% raised, mean raise 1.10 m (cap 3 m)
+  primary           3690 pixels, 71% raised, mean raise 1.16 m (cap 2 m)
+  secondary         4372 pixels, 69% raised, mean raise 1.04 m (cap 1.5 m)
+  tertiary         18079 pixels, 0% raised, mean raise 0.00 m (cap 1 m)
+  unclassified     45532 pixels, 1% raised, mean raise 0.47 m (cap 0.5 m)
+  residential      98996 pixels, 0% raised, mean raise 0.49 m (cap 0.5 m)
+  roads-p8.bin 0.31 MB
+fine area p9 roads (OpenStreetMap 2026-12-06): 2624 pieces, 120480 road pixels
+road pixels standing above the ground: 7.6%; motorway pixels on a viaduct not tagged as a bridge: 0
+  motorway             0 pixels, 0% raised, mean raise 0.00 m (cap 3 m)
+  trunk             8118 pixels, 47% raised, mean raise 1.54 m (cap 3 m)
+  primary           5022 pixels, 35% raised, mean raise 1.36 m (cap 2 m)
+  secondary        10808 pixels, 33% raised, mean raise 1.12 m (cap 1.5 m)
+  tertiary         10383 pixels, 0% raised, mean raise 0.00 m (cap 1 m)
+  unclassified     36465 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+  residential      49684 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+  roads-p9.bin 0.22 MB
+country roads (motorway to secondary) (OpenStreetMap 2026-12-06): 77719 pieces, 1173585 road pixels
+road pixels standing above the ground: 29.1%; motorway pixels on a viaduct not tagged as a bridge: 932
+  motorway         33417 pixels, 28% raised, mean raise 1.41 m (cap 3 m)
+  trunk           297634 pixels, 61% raised, mean raise 1.65 m (cap 3 m)
+  primary         261730 pixels, 57% raised, mean raise 1.42 m (cap 2 m)
+  secondary       580804 pixels, 0% raised, mean raise 0.98 m (cap 1.5 m)
+  tertiary             0 pixels, 0% raised, mean raise 0.00 m (cap 1 m)
+  unclassified         0 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+  residential          0 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+  in Thailand: 76981 pieces, ~108063 km; raised pixels used as weirs: 339019; 5435 cell faces, 26208 lane sills raised
+  roads-country.bin 2.50 MB

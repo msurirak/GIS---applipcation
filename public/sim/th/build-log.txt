@@ -1,21 +1,124 @@
-[33 s] 90 m ground: 10080 x 19080
-[43 s] lakes and reservoirs: 14403 km2
-[82 s] drainage: 126679665 pixels ordered
-[95 s] Mekong at Chiang Saen: 19182 km2 drain to it on the map; 169818 km2 added from beyond
-[113 s] river lines: 376585 pixels from 10 m3/s, 193136 from 50 m3/s
-[116 s] rivers cut in: 330289 pixels
-[117 s] rivers flowing in: 23, 14224 m3/s on average
-[138 s] country level: 336 x 636 cells, 88847 in the model area
-[138 s] flood-prone land: 20979 km2
-[138 s] patches: 108,282 2564 km2; 138,300 1695 km2; 104,178 1365 km2; 128,280 1320 km2; 116,260 1115 km2; 108,216 987 km2; 102,58 246 km2; 200,238 662 km2; 60,498 156 km2
-[145 s] patch p1 Phra Nakhon Si Ayutthaya Province / จังหวัดพระนครศรีอยุธยา: 4.1 MB; biggest river 117904 km2, 62955 river pixels
-[152 s] patch p2 Chachoengsao Province / จังหวัดฉะเชิงเทรา: 4.1 MB; biggest river 16475 km2, 20403 river pixels
-[161 s] patch p3 Phitsanulok Province / จังหวัดพิษณุโลก: 4.3 MB; biggest river 21451 km2, 38183 river pixels
-[166 s] patch p4 Phra Nakhon Si Ayutthaya Province / จังหวัดพระนครศรีอยุธยา: 4.2 MB; biggest river 155064 km2, 70577 river pixels
-[171 s] patch p5 Sing Buri Province / จังหวัดสิงห์บุรี: 4.2 MB; biggest river 117748 km2, 49755 river pixels
-[178 s] patch p6 Nakhon Sawan Province / จังหวัดนครสวรรค์: 4.0 MB; biggest river 109177 km2, 48905 river pixels
-[196 s] patch p7 Chiang Rai Province / จังหวัดเชียงราย: 4.5 MB; biggest river 10202 km2, 4803 river pixels
-[205 s] patch p8 Nakhon Ratchasima Province / จังหวัดนครราชสีมา: 4.1 MB; biggest river 13717 km2, 4488 river pixels
-[221 s] patch p9 Surat Thani Province / จังหวัดสุราษฎร์ธานี: 5.0 MB; biggest river 7749 km2, 5940 river pixels
-[222 s] country.bin 8.2 MB
-[222 s] done
+[12 s] OpenStreetMap roads of 2026-12-06
+[87 s] 90 m ground: 10080 x 19080
+[95 s] lakes and reservoirs: 14403 km2
+[137 s] drainage: 126679665 pixels ordered
+[149 s] Mekong at Chiang Saen: 19182 km2 drain to it on the map; 169818 km2 added from beyond
+[164 s] river lines: 376585 pixels from 10 m3/s, 193136 from 50 m3/s
+[166 s] rivers cut in: 330289 pixels
+[167 s] rivers flowing in: 23, 14224 m3/s on average
+[184 s] country level: 336 x 636 cells, 88847 in the model area
+[184 s] flood-prone land: 20979 km2
+[184 s] patches: 108,282 2564 km2; 138,300 1695 km2; 104,178 1365 km2; 128,280 1320 km2; 116,260 1115 km2; 108,216 987 km2; 102,58 246 km2; 200,238 662 km2; 60,498 156 km2
+[204 s] fine area p1 roads (OpenStreetMap 2026-12-06): 24524 pieces, 406739 road pixels
+road pixels standing above the ground: 5.9%; motorway pixels on a viaduct not tagged as a bridge: 0
+  motorway             0 pixels, 0% raised, mean raise 0.00 m (cap 3 m)
+  trunk             7262 pixels, 70% raised, mean raise 1.39 m (cap 3 m)
+  primary          13294 pixels, 66% raised, mean raise 1.08 m (cap 2 m)
+  secondary        14835 pixels, 68% raised, mean raise 1.04 m (cap 1.5 m)
+  tertiary         32147 pixels, 0% raised, mean raise 0.00 m (cap 1 m)
+  unclassified     67064 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+  residential     272137 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+  roads-p1.bin 0.63 MB
+[204 s] patch p1 Phra Nakhon Si Ayutthaya Province / จังหวัดพระนครศรีอยุธยา: 4.1 MB; biggest river 117904 km2, 62955 river pixels
+[223 s] fine area p2 roads (OpenStreetMap 2026-12-06): 40292 pieces, 505351 road pixels
+road pixels standing above the ground: 6.0%; motorway pixels on a viaduct not tagged as a bridge: 6
+  motorway          8536 pixels, 36% raised, mean raise 1.03 m (cap 3 m)
+  trunk            11708 pixels, 53% raised, mean raise 1.18 m (cap 3 m)
+  primary          12199 pixels, 56% raised, mean raise 0.93 m (cap 2 m)
+  secondary        25453 pixels, 56% raised, mean raise 0.91 m (cap 1.5 m)
+  tertiary         26808 pixels, 0% raised, mean raise 0.00 m (cap 1 m)
+  unclassified     56598 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+  residential     364049 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+  roads-p2.bin 0.81 MB
+[224 s] patch p2 Chachoengsao Province / จังหวัดฉะเชิงเทรา: 4.1 MB; biggest river 16475 km2, 20403 river pixels
+[248 s] fine area p3 roads (OpenStreetMap 2026-12-06): 17623 pieces, 281569 road pixels
+road pixels standing above the ground: 6.8%; motorway pixels on a viaduct not tagged as a bridge: 0
+  motorway             0 pixels, 0% raised, mean raise 0.00 m (cap 3 m)
+  trunk            10530 pixels, 73% raised, mean raise 1.25 m (cap 3 m)
+  primary           5408 pixels, 56% raised, mean raise 0.99 m (cap 2 m)
+  secondary        12651 pixels, 67% raised, mean raise 1.03 m (cap 1.5 m)
+  tertiary         21810 pixels, 0% raised, mean raise 0.00 m (cap 1 m)
+  unclassified     60188 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+  residential     170982 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+  roads-p3.bin 0.48 MB
+[248 s] patch p3 Phitsanulok Province / จังหวัดพิษณุโลก: 4.3 MB; biggest river 21451 km2, 38183 river pixels
+[262 s] fine area p4 roads (OpenStreetMap 2026-12-06): 38221 pieces, 509366 road pixels
+road pixels standing above the ground: 7.5%; motorway pixels on a viaduct not tagged as a bridge: 29
+  motorway         11591 pixels, 26% raised, mean raise 0.99 m (cap 3 m)
+  trunk            16682 pixels, 57% raised, mean raise 1.09 m (cap 3 m)
+  primary          19873 pixels, 56% raised, mean raise 1.09 m (cap 2 m)
+  secondary        28940 pixels, 50% raised, mean raise 0.94 m (cap 1.5 m)
+  tertiary         35993 pixels, 0% raised, mean raise 0.00 m (cap 1 m)
+  unclassified     66248 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+  residential     330039 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+  roads-p4.bin 0.84 MB
+[263 s] patch p4 Phra Nakhon Si Ayutthaya Province / จังหวัดพระนครศรีอยุธยา: 4.2 MB; biggest river 155064 km2, 70577 river pixels
+[274 s] fine area p5 roads (OpenStreetMap 2026-12-06): 15287 pieces, 298849 road pixels
+road pixels standing above the ground: 8.1%; motorway pixels on a viaduct not tagged as a bridge: 0
+  motorway             0 pixels, 0% raised, mean raise 0.00 m (cap 3 m)
+  trunk             7853 pixels, 68% raised, mean raise 1.42 m (cap 3 m)
+  primary          10788 pixels, 61% raised, mean raise 1.20 m (cap 2 m)
+  secondary        18657 pixels, 66% raised, mean raise 1.03 m (cap 1.5 m)
+  tertiary         38111 pixels, 0% raised, mean raise 0.00 m (cap 1 m)
+  unclassified     56007 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+  residential     167433 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+  roads-p5.bin 0.48 MB
+[274 s] patch p5 Sing Buri Province / จังหวัดสิงห์บุรี: 4.2 MB; biggest river 117748 km2, 49755 river pixels
+[292 s] fine area p6 roads (OpenStreetMap 2026-12-06): 11542 pieces, 205031 road pixels
+road pixels standing above the ground: 7.5%; motorway pixels on a viaduct not tagged as a bridge: 0
+  motorway             0 pixels, 0% raised, mean raise 0.00 m (cap 3 m)
+  trunk             6133 pixels, 66% raised, mean raise 1.35 m (cap 3 m)
+  primary           5561 pixels, 60% raised, mean raise 1.13 m (cap 2 m)
+  secondary        11307 pixels, 70% raised, mean raise 1.02 m (cap 1.5 m)
+  tertiary         24054 pixels, 0% raised, mean raise 0.00 m (cap 1 m)
+  unclassified     39587 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+  residential     118389 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+  roads-p6.bin 0.35 MB
+[292 s] patch p6 Nakhon Sawan Province / จังหวัดนครสวรรค์: 4.0 MB; biggest river 109177 km2, 48905 river pixels
+[315 s] fine area p7 roads (OpenStreetMap 2026-12-06): 11454 pieces, 168911 road pixels
+road pixels standing above the ground: 11.1%; motorway pixels on a viaduct not tagged as a bridge: 0
+  motorway             0 pixels, 0% raised, mean raise 0.00 m (cap 3 m)
+  trunk             6496 pixels, 53% raised, mean raise 1.48 m (cap 3 m)
+  primary           6464 pixels, 63% raised, mean raise 1.34 m (cap 2 m)
+  secondary        15862 pixels, 71% raised, mean raise 1.13 m (cap 1.5 m)
+  tertiary         13862 pixels, 0% raised, mean raise 0.00 m (cap 1 m)
+  unclassified     27701 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+  residential      98526 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+  roads-p7.bin 0.32 MB
+[315 s] patch p7 Chiang Rai Province / จังหวัดเชียงราย: 4.5 MB; biggest river 10202 km2, 4803 river pixels
+[330 s] fine area p8 roads (OpenStreetMap 2026-12-06): 9666 pieces, 178716 road pixels
+road pixels standing above the ground: 6.4%; motorway pixels on a viaduct not tagged as a bridge: 0
+  motorway             0 pixels, 0% raised, mean raise 0.00 m (cap 3 m)
+  trunk             8047 pixels, 63% raised, mean raise 1.10 m (cap 3 m)
+  primary           3690 pixels, 71% raised, mean raise 1.16 m (cap 2 m)
+  secondary         4372 pixels, 69% raised, mean raise 1.04 m (cap 1.5 m)
+  tertiary         18079 pixels, 0% raised, mean raise 0.00 m (cap 1 m)
+  unclassified     45532 pixels, 1% raised, mean raise 0.47 m (cap 0.5 m)
+  residential      98996 pixels, 0% raised, mean raise 0.49 m (cap 0.5 m)
+  roads-p8.bin 0.31 MB
+[330 s] patch p8 Nakhon Ratchasima Province / จังหวัดนครราชสีมา: 4.1 MB; biggest river 13717 km2, 4488 river pixels
+[352 s] fine area p9 roads (OpenStreetMap 2026-12-06): 2624 pieces, 120480 road pixels
+road pixels standing above the ground: 7.6%; motorway pixels on a viaduct not tagged as a bridge: 0
+  motorway             0 pixels, 0% raised, mean raise 0.00 m (cap 3 m)
+  trunk             8118 pixels, 47% raised, mean raise 1.54 m (cap 3 m)
+  primary           5022 pixels, 35% raised, mean raise 1.36 m (cap 2 m)
+  secondary        10808 pixels, 33% raised, mean raise 1.12 m (cap 1.5 m)
+  tertiary         10383 pixels, 0% raised, mean raise 0.00 m (cap 1 m)
+  unclassified     36465 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+  residential      49684 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+  roads-p9.bin 0.22 MB
+[352 s] patch p9 Surat Thani Province / จังหวัดสุราษฎร์ธานี: 5.0 MB; biggest river 7749 km2, 5940 river pixels
+[390 s]   roads-p9.bin 0.22 MB
+country roads (motorway to secondary) (OpenStreetMap 2026-12-06): 77719 pieces, 1173585 road pixels
+road pixels standing above the ground: 29.1%; motorway pixels on a viaduct not tagged as a bridge: 932
+  motorway         33417 pixels, 28% raised, mean raise 1.41 m (cap 3 m)
+  trunk           297634 pixels, 61% raised, mean raise 1.65 m (cap 3 m)
+  primary         261730 pixels, 57% raised, mean raise 1.42 m (cap 2 m)
+  secondary       580804 pixels, 0% raised, mean raise 0.98 m (cap 1.5 m)
+  tertiary             0 pixels, 0% raised, mean raise 0.00 m (cap 1 m)
+  unclassified         0 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+  residential          0 pixels, 0% raised, mean raise 0.00 m (cap 0.5 m)
+  in Thailand: 76981 pieces, ~108063 km; raised pixels used as weirs: 339019; 5435 cell faces, 26208 lane sills raised
+  roads-country.bin 2.50 MB
+[391 s] country.bin 8.3 MB
+[391 s] done
