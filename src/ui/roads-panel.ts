@@ -16,7 +16,7 @@ let when: 'now' | 'worst' = 'worst';
 let showAll = false;
 /** the section follows the timeline (main.ts redraws the panel when the time moves) */
 export const roadsFollowTime = () => when === 'now';
-const cache = new Map<string, RoadStats | null>();
+const cache = new Map<string, RoadStats>();
 
 export const CLASS_NAMES: Record<string, { en: string; th: string }> = {
   motorway: { en: 'Motorway', th: 'ทางพิเศษ/มอเตอร์เวย์' },
@@ -65,11 +65,14 @@ export function roadsSection(rerender: () => void): HTMLElement | null {
   if (cache.has(key)) fill(cache.get(key)!);
   else {
     fill(null);
-    ctx.client.roadStats(sel).then((st) => {
+    // the water levels may still be on their way to the render worker: ask again shortly
+    const ask = (tries: number) => ctx.client.roadStats(sel).then((st) => {
+      if (!st) { if (tries > 0 && ctx.client.result?.id === r.id) setTimeout(() => ask(tries - 1), 400); return; }
       if (cache.size > 30) cache.clear();
       cache.set(key, st);
       if (box.isConnected) fill(st);
     });
+    ask(15);
   }
   const seg = h('div', { class: 'seg', style: 'margin-bottom:8px' },
     ...(['worst', 'now'] as const).map((w) => h('button', { type: 'button', 'aria-pressed': String(when === w), disabled: w === 'worst' && !r.done, onclick: () => { when = w; rerender(); } },
@@ -88,7 +91,7 @@ export function roadSetting(toggle: (label: string, checked: boolean, onChange: 
   return h('section', { class: 'sec' }, h('h3', null, Lx('Roads', 'ถนน')),
     meta ? toggle(Lx('Raised roads hold and steer water', 'ถนนที่ยกสูงกั้นและบังคับทางน้ำ'), s.roadBanks === true, (v) => { s.roadBanks = v; changed(); }) : null,
     h('p', { class: 'help' }, meta
-      ? Lx(`${fmt(meta.km)} km of road from OpenStreetMap (${meta.osmDate || 'date unknown'}). Where a road stands above the ground (heights from the 30 m elevation, ${fmt((meta.raised / Math.max(1, meta.samples)) * 100)}% of road length), it works as a low bank: water crosses it only once it is higher than the road. Bridges, underpasses and canal crossings let water through. Heights are read only for roads wide enough to fill a 30 m elevation pixel (motorway to secondary road, at most 1.5–3 m above the ground); narrower roads are taken at ground level unless OpenStreetMap marks an embankment, and readings over 4 m (a skytrain or expressway above the road) are ignored.`,
-        `ถนน ${fmt(meta.km)} กม. จาก OpenStreetMap (${meta.osmDate || 'ไม่ทราบวันที่'}) ถนนที่สูงกว่าพื้นดิน (ความสูงจากข้อมูล 30 ม. คิดเป็น ${fmt((meta.raised / Math.max(1, meta.samples)) * 100)}% ของความยาวถนน) ทำหน้าที่เป็นคันกั้นน้ำเตี้ย ๆ น้ำข้ามได้เมื่อสูงกว่าถนน สะพาน ทางลอด และจุดที่ถนนข้ามคลองให้น้ำผ่าน วัดความสูงเฉพาะถนนที่กว้างพอเต็มช่องข้อมูล 30 ม. (มอเตอร์เวย์ถึงถนนสายรอง สูงกว่าพื้นดินได้ไม่เกิน 1.5–3 ม.) ถนนที่แคบกว่าถือว่าอยู่ระดับพื้นดิน เว้นแต่ OpenStreetMap ระบุว่าอยู่บนคันดิน และค่าที่สูงเกิน 4 ม. (รถไฟฟ้าหรือทางด่วนเหนือถนน) จะไม่นำมาใช้`)
+      ? Lx(`${fmt(meta.km)} km of road from OpenStreetMap (${meta.osmDate || 'date unknown'}). Where a road stands above the ground (heights from the 30 m elevation, ${fmt((meta.raised / Math.max(1, meta.samples)) * 100)}% of road length), it works as a low bank: water crosses it only once it is higher than the road. Bridges, underpasses and canal crossings let water through. Heights are read only for roads wide enough to fill a 30 m elevation pixel (motorway to secondary road, at most 1.5–3 m above the ground); narrower roads are taken at ground level unless OpenStreetMap marks an embankment, and readings over 4 m are taken as a viaduct (a motorway on it is treated as a bridge; a road under it stays at ground level).`,
+        `ถนน ${fmt(meta.km)} กม. จาก OpenStreetMap (${meta.osmDate || 'ไม่ทราบวันที่'}) ถนนที่สูงกว่าพื้นดิน (ความสูงจากข้อมูล 30 ม. คิดเป็น ${fmt((meta.raised / Math.max(1, meta.samples)) * 100)}% ของความยาวถนน) ทำหน้าที่เป็นคันกั้นน้ำเตี้ย ๆ น้ำข้ามได้เมื่อสูงกว่าถนน สะพาน ทางลอด และจุดที่ถนนข้ามคลองให้น้ำผ่าน วัดความสูงเฉพาะถนนที่กว้างพอเต็มช่องข้อมูล 30 ม. (มอเตอร์เวย์ถึงถนนสายรอง สูงกว่าพื้นดินได้ไม่เกิน 1.5–3 ม.) ถนนที่แคบกว่าถือว่าอยู่ระดับพื้นดิน เว้นแต่ OpenStreetMap ระบุว่าอยู่บนคันดิน ค่าที่สูงเกิน 4 ม. ถือเป็นทางยกระดับ (มอเตอร์เวย์บนนั้นถือเป็นสะพาน ถนนที่อยู่ข้างใต้ถือว่าอยู่ระดับพื้นดิน)`)
       : Lx('Road data is not built yet (scripts/build-roads.mjs). The model runs on bare ground.', 'ยังไม่มีข้อมูลถนน (scripts/build-roads.mjs) แบบจำลองใช้พื้นดินเปล่า')));
 }
