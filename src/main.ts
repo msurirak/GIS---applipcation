@@ -8,6 +8,7 @@ import { SimClient } from './sim/client.ts';
 import { Maps } from './map/maps.ts';
 import { $, svg, ICONS } from './ui/dom.ts';
 import { initPanels, renderPanel, renderTabs } from './ui/panels.ts';
+import { roadsFollowTime } from './ui/roads-panel.ts';
 import { updateTerrainStats, updateTerrainRun } from './ui/terrain-panel.ts';
 import { initSimple, applySimpleStep, simpleScenario, goStep } from './ui/simple.ts';
 import { RainPainter } from './map/paint.ts';
@@ -222,7 +223,7 @@ async function boot() {
   on('mode', () => { renderModeHint(); renderSelection(); maps.setLayers(); applyCompare(maps); if (!state.simple && (state.tab === 'drain' || state.tab === 'rain' || state.tab === 'area')) renderPanel(); });
   on('layers', () => { maps.setLayers(); renderLayers(); maps.renderFlow(client.result, state.frame); if (state.tab === 'engine') renderPanel(); });
   on('overlay', () => { drawFlood(); renderLegend(); updateTimeline(); if (state.tab === 'engine' && !state.simple) renderPanel(); });
-  on('frame', () => { drawFlood(); updateTimeline(); renderRealCard(); refreshInspectorLater(); refreshPinsSoon(); maps.renderFlow(client.result, state.frame); if (!state.playing && !client.status.running && state.tab === 'engine' && !state.simple) renderPanel(); });
+  on('frame', () => { drawFlood(); updateTimeline(); renderRealCard(); refreshInspectorLater(); refreshPinsSoon(); maps.renderFlow(client.result, state.frame); if (!state.playing && !client.status.running && (state.tab === 'engine' || (state.tab === 'results' && roadsFollowTime())) && !state.simple) renderPanel(); });
 
   let rafPending = false;
   function drawFlood() {

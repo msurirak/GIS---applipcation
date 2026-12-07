@@ -4,6 +4,7 @@ import { displayGround, pointInfo, renderGroundMagnified, renderGroundNative, re
 import type { RenderFeed } from '../sim/worker.ts';
 import type { Theme } from '../colors.ts';
 import type { LevelResult } from '../sim/run.ts';
+import { paintRoads, raisedGround, roadAt, RoadIndex, roadStats, type RoadPoint, type RoadStats } from './road-render.ts';
 
 /** What the page wants drawn. Native = 30 m pixels x0..x1, y0..y1 averaged k x k; magnified =
  *  a lon/lat window at a given pixel size. */
@@ -15,6 +16,8 @@ export type RenderIn =
   | { type: 'init'; port: MessagePort }
   | { type: 'render'; req: number; run: number; frame: number; overlay: Overlay; theme: Theme; view: View; ground?: GroundOptions }
   | { type: 'query'; req: number; run: number; frame: number; lon: number; lat: number }
+  // road figures for the side panel at one moment ('max': the worst of the run)
+  | { type: 'roads'; req: number; run: number; frame: number | 'max' }
   // water levels of a saved run, sent by the page instead of the simulation worker
   | { type: 'feed'; feed: RenderFeed }
   // copy of the current run's water levels, for saving it
@@ -23,13 +26,17 @@ export type RenderIn =
 export type RenderOut =
   | { type: 'image'; req: number; run: number; frame: number; data: Uint8ClampedArray; width: number; height: number; view: View; ms: number }
   | { type: 'empty'; req: number; run: number }
-  | { type: 'point'; req: number; info: PointInfo | null }
+  | { type: 'point'; req: number; info: PointInfo | null; road: RoadPoint | null }
+  | { type: 'roads'; req: number; stats: RoadStats | null }
   | { type: 'available'; run: number; frames: number; done: boolean }
   | { type: 'exported'; req: number; frames: Int16Array[][] | null; results: LevelResult[] | null };
 
 const ctx = self as unknown as { postMessage(m: RenderOut, transfer?: Transferable[]): void; onmessage: ((e: MessageEvent<RenderIn>) => void) | null };
 let fine: FineData | null = null;
 let bank: Float32Array | null = null;
+let roads: RoadIndex | null = null;
+/** drawing ground with the raised roads (made when a run that used them starts) */
+let bankRoads: Float32Array | null = null;
 let run: RenderRun | null = null;
 let runId = 0;
 let available = 0;
@@ -46,8 +53,16 @@ function onFeed(m: RenderFeed) {
     return;
   }
   if (!fine || !bank) return;
+  if (m.type === 'roads') {
+    // the size of a 30 m pixel in metres, for road lengths
+    const dy = (fine.cell * Math.PI / 180) * 6371008.8, dx = dy * Math.cos(((fine.lat1 - (fine.ny * fine.cell) / 2) * Math.PI) / 180);
+    roads = new RoadIndex(m, fine.nx, fine.ny, dx, dy);
+    bankRoads = null;
+    return;
+  }
   if (m.type === 'start') {
-    run = new RenderRun(fine, bank, m.levels, m.crest, m.focus);
+    if (m.roads && roads && !bankRoads) bankRoads = raisedGround(bank, roads);
+    run = new RenderRun(fine, m.roads && bankRoads ? bankRoads : bank, m.levels, m.crest, m.focus);
     runId = m.id; available = 0; done = false;
     const waiting = early.filter((x) => 'id' in x && x.id === m.id);
     early = [];
@@ -85,15 +100,19 @@ function tryRender() {
     const opt = r.ground || { water: true, grid: true };
     // without a run, the grid of the 180 m city level is drawn
     const lv = rr ? rr.levels.map((l) => l.info) : [{ name: 'city', factor: 6, sub: 1, metres: 180, fx0: 0, fy0: 0, nx: Math.floor(fine!.nx / 6), ny: Math.floor(fine!.ny / 6), M: 10, lon0: fine!.lon0, lat1: fine!.lat1, cell: fine!.cell * 6, dx: 180, dy: 180 } as const];
+    const gb = rr ? rr.bank : bank!;
     const im = v.kind === 'native'
-      ? renderGroundNative(fine!, bank!, rr, r.frame, r.theme, v.x0, v.y0, v.x1, v.y1, v.k, opt)
-      : renderGroundMagnified(fine!, bank!, rr, r.frame, r.theme, v.lon0, v.lon1, v.latN, v.latS, v.width, v.height, opt, lv);
+      ? renderGroundNative(fine!, gb, rr, r.frame, r.theme, v.x0, v.y0, v.x1, v.y1, v.k, opt)
+      : renderGroundMagnified(fine!, gb, rr, r.frame, r.theme, v.lon0, v.lon1, v.latN, v.latS, v.width, v.height, opt, lv);
+    if (opt.roads && roads && rr && opt.water && rr.frames[r.frame]) paintRoads(rr, roads, r.frame, im.data, im.width, im.height, v);
     ctx.postMessage({ type: 'image', req: r.req, run: r.run, frame: r.frame, data: im.data, width: im.width, height: im.height, view: v, ms: performance.now() - t0 }, [im.data.buffer]);
     return;
   }
   const img = v.kind === 'native'
     ? renderNative(run!, r.frame, r.overlay, r.theme, v.x0, v.y0, v.x1, v.y1, v.k)
     : renderMagnified(run!, r.frame, r.overlay, r.theme, v.lon0, v.lon1, v.latN, v.latS, v.width, v.height);
+  // flooded roads on top: now for the depth picture, the worst of the run for the others
+  if (r.ground?.roads && roads && r.overlay !== 'cause') paintRoads(run!, roads, r.overlay === 'depth' ? r.frame : 'max', img.data, img.width, img.height, v);
   ctx.postMessage({ type: 'image', req: r.req, run: r.run, frame: r.frame, data: img.data, width: img.width, height: img.height, view: v, ms: performance.now() - t0 }, [img.data.buffer]);
 }
 
@@ -111,6 +130,16 @@ ctx.onmessage = (e) => {
     ctx.postMessage({ type: 'exported', req: m.req, frames: ok ? run!.frames.slice(0, available) as Int16Array[][] : null, results: ok ? run!.results : null });
   } else if (m.type === 'query') {
     const ok = run && m.run === runId;
-    ctx.postMessage({ type: 'point', req: m.req, info: ok ? pointInfo(run!, Math.min(m.frame, Math.max(0, available - 1)), m.lon, m.lat) : null });
+    const frame = Math.min(m.frame, Math.max(0, available - 1));
+    const info = ok ? pointInfo(run!, frame, m.lon, m.lat) : null;
+    let road: RoadPoint | null = null;
+    if (ok && roads && fine && info?.inside) {
+      const px = Math.floor((m.lon - fine.lon0) / fine.cell), py = Math.floor((fine.lat1 - m.lat) / fine.cell);
+      road = roadAt(run!, roads, frame, px, py, fine.z);
+    }
+    ctx.postMessage({ type: 'point', req: m.req, info, road });
+  } else if (m.type === 'roads') {
+    const ok = run && m.run === runId && roads && (m.frame === 'max' ? done : !!run.frames[m.frame]);
+    ctx.postMessage({ type: 'roads', req: m.req, stats: ok ? roadStats(run!, roads!, m.frame) : null });
   }
 };

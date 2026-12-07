@@ -68,13 +68,13 @@ function cachedLevel(key: string, build: () => Level): Level {
   }
   return level;
 }
-const levelKey = (geom: { name: string; factor: number; fx0: number; fy0: number; nx: number; ny: number; sub?: number }, crest: number, sigma: Float32Array) =>
-  `${geom.name}|${geom.factor}|${geom.sub || 1}|${geom.fx0},${geom.fy0},${geom.nx},${geom.ny}|${crest}|${Array.from(sigma, (v) => v.toFixed(4)).join(',')}`;
+const levelKey = (geom: { name: string; factor: number; fx0: number; fy0: number; nx: number; ny: number; sub?: number }, crest: number, sigma: Float32Array, fine: Fine) =>
+  `${geom.name}|${geom.factor}|${geom.sub || 1}|${geom.fx0},${geom.fy0},${geom.nx},${geom.ny}|${crest}|${fine.roads ? 'roads' : 'bare'}|${Array.from(sigma, (v) => v.toFixed(4)).join(',')}`;
 
 /** Builds the city level for a scenario ahead of time (so the first run starts at once). */
 export function prebuildCity(fine: Fine, meta: GridMeta, scenario: Scenario): Level {
   const sigma = districtSigma(meta, scenario), crest = scenario.river.dikeCrest;
-  return cachedLevel(levelKey({ name: 'city', factor: 6, fx0: 0, fy0: 0, nx: meta.fine.nx, ny: meta.fine.ny }, crest, sigma), () => buildCity(fine, meta, crest, sigma));
+  return cachedLevel(levelKey({ name: 'city', factor: 6, fx0: 0, fy0: 0, nx: meta.fine.nx, ny: meta.fine.ny }, crest, sigma, fine), () => buildCity(fine, meta, crest, sigma));
 }
 
 export class Simulation {
@@ -107,7 +107,7 @@ export class Simulation {
       if (!geom) throw new Error('Selected districts not found');
       const cells = geom.nx * geom.ny;
       if (cells > maxCells(factor, sub)) throw new Error(`The selected area is too big for ${levelMetres(factor, sub)} m (${cells.toLocaleString()} cells). Pick fewer districts or a coarser level.`);
-      const detail = cachedLevel(levelKey(geom, crest, sigma), () => buildAnyLevel(fine, meta.fine, geom, { crest, sigma }));
+      const detail = cachedLevel(levelKey(geom, crest, sigma, fine), () => buildAnyLevel(fine, meta.fine, geom, { crest, sigma }));
       const share = districtShare(fine, meta, geom);
       const dtMax = levelDtMax(factor, sub);
       this.levels.push(detail);

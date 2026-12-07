@@ -8,7 +8,13 @@ export interface Fine {
   d: Uint8Array; // district id (0 = outside Bangkok)
   w: Uint8Array; // bits 0-1 water class (1 drain, 2 canal, 3 river), 4 flood wall, 8 sea, 16 pond
   cf: Uint8Array; // share of nearby canals/drains (0..255), smoothed so every level sees the same total
+  /** raised roads already written into z (see roads.ts); coarse levels also turn them into weirs on cell faces */
+  roads?: RoadLines;
 }
+
+/** Roads as chains of 30 m pixels with the height of the road surface (cm). `raised` marks the samples that
+ *  stand above the ground and hold water (not bridges, tunnels or water pixels). */
+export interface RoadLines { pix: Int32Array; z: Int32Array; raised: Uint8Array; wayOff: Int32Array; wayLen: Int32Array }
 
 export const W_CLASS = 3;
 export const W_RIVER = 3;
