@@ -49,7 +49,7 @@ async function run(label, scenario, frames, dev) {
   let surface = 0;
   for (let i = 0; i < e.n; i++) if (!e.fixed[i]) surface += e.V[i];
   surface *= e.g.dx * e.g.dy;
-  const balance = T.rain - T.soaked + startSurface[0] + T.inflow - (surface + T.outflow + T.river + T.drained);
+  const balance = T.rain - T.soaked + startSurface[0] + T.inflow - (surface + T.outflow + T.river + T.drained + T.pumped);
   const err = balance / Math.max(1, T.rain + T.inflow + startSurface[0]);
   console.log(`${label}: ${(ms / 1000).toFixed(1)} s, ${sim.steps} steps on the ${dev ? 'GPU' : 'CPU'}; at start ${Math.round(first.floodedKm2)} km2 flooded; flooded km2 by frame ${curve.join(' ')}; deepest ${last.deepest.toFixed(2)} m; fine area ${last.patchKm2 === null ? '-' : Math.round(last.patchKm2) + ' km2'}; water balance error ${(err * 100).toFixed(3)}%`);
   console.log(`  rain ${(T.rain / 1e9).toFixed(2)} km3, soaked ${(T.soaked / 1e9).toFixed(2)}, rivers in ${(T.inflow / 1e9).toFixed(2)}, out ${((T.outflow + T.river) / 1e9).toFixed(2)}, on the ground at the end ${(surface / 1e9).toFixed(2)} (start ${(startSurface[0] / 1e9).toFixed(2)})`);
@@ -59,7 +59,7 @@ async function run(label, scenario, frames, dev) {
 }
 
 const none = { hours: 24, rain: { kind: 'uniform', mm: 0, overH: 24 }, ground: 'normal', patch: null };
-const dry = await run('no rain, 1 day', none, 4, null);
+const dry = await run("no rain, 1 day", none, 4, null);
 check(dry.first.floodedKm2 < 50, `rivers at their usual level should not count as flooding (got ${Math.round(dry.first.floodedKm2)} km2)`);
 check(dry.last.floodedKm2 < 2000, `no rain should flood little (got ${Math.round(dry.last.floodedKm2)} km2)`);
 check(Math.abs(dry.err) < 2e-3, 'water balance (no rain)');
@@ -74,6 +74,16 @@ if (device) {
   console.log(`  GPU vs CPU: flooded ${Math.round(gpu.last.floodedKm2)} vs ${Math.round(cpu.last.floodedKm2)} km2 (${(d * 100).toFixed(1)}%); ${(cpu.ms / gpu.ms).toFixed(1)}x`);
   check(d < 0.05, 'GPU and CPU flooded area within 5%');
   check(Math.abs(gpu.err) < 2e-3, 'water balance on the GPU');
+}
+// pumping stations: 30 stations of 3 m3/s spread over the fine area take water out, and it is all accounted for
+if (info) {
+  const pumps = [];
+  for (let k = 0; k < 30; k++) pumps.push({ lon: info.lon0 + ((k % 6) + 0.5) * (info.size / 6), lat: info.lat1 - (Math.floor(k / 6) + 0.5) * (info.size / 5), q: 3 });
+  const withPumps = await run('same with 30 test pumps of 3 m3/s in the fine area', { ...wet, pumps }, 8, null);
+  check(Math.abs(withPumps.err) < 2e-3, 'water balance with pumps');
+  check(withPumps.last.pumpedM3 > 0, 'pumps took water out');
+  check(withPumps.last.patchKm2 <= cpu.last.patchKm2 + 0.5, `pumps should not add flooding (${withPumps.last.patchKm2} vs ${cpu.last.patchKm2} km2)`);
+  console.log(`  pumped ${(withPumps.last.pumpedM3 / 1e6).toFixed(1)} million m3 (at most ${(30 * 3 * 48 * 3600 / 1e6).toFixed(1)}); fine area flooded ${withPumps.last.patchKm2.toFixed(1)} vs ${cpu.last.patchKm2.toFixed(1)} km2 without`);
 }
 if (failures.length) { console.log(`\n${failures.length} check(s) failed`); process.exit(1); }
 console.log('\nCountry model checks passed.');

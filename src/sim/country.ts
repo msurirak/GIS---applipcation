@@ -39,6 +39,8 @@ export interface CountryScenario {
   rain: { kind: 'live'; gauges: Gauge[] } | { kind: 'uniform'; mm: number; overH: number };
   ground: 'dry' | 'normal' | 'wet'; // how much the ground soaks up (assumed curve numbers)
   patch: string | null; // fine area to run inside the country
+  /** drainage pumping stations: where, and how much they pump (m3/s) */
+  pumps?: { lon: number; lat: number; q: number }[];
 }
 /** SCS curve numbers assumed for mixed farmland, forest and towns, by how wet the ground already is */
 export const GROUND_CN = { dry: 70, normal: 80, wet: 90 } as const;
@@ -57,6 +59,7 @@ export interface CountryStats {
   deepest: number; // m, deepest new water on river plains (fine area if any, else country)
   depth90: number; // m, 9 in 10 km2 of newly flooded land are under less than this (fine area if any, else Thailand)
   rainM3: number; inflowM3: number; outflowM3: number; surfaceM3: number;
+  pumpedM3: number; // taken out by pumping stations (country cells; fine area cells when one ran)
 }
 /** Per cell: share of the land newly under more than 10 cm of water (0-255), mean depth there (dm). */
 export interface CountryFrameLevel { flooded: Uint8Array; depth: Uint8Array }
@@ -213,6 +216,7 @@ export class CountrySimulation {
       this.info.push({ name: 'patch', id: patch.info.id, lon0: p.lon0, lat1: p.lat1, cell: p.cell, nx: p.nx, ny: p.ny });
     }
     this.frameDt = (s.hours * 3600) / frames;
+    this.pumps = s.pumps;
   }
 
   /** time the scenario starts (after the rivers have settled) */
@@ -223,7 +227,24 @@ export class CountrySimulation {
     while (await this.advanceChunkAsync(this.t0));
     await this.sync();
     this.base = this.engines.map((e) => floodedShares(e));
+    // pumping stations start with the rain and only take water above what is there now
+    if (this.pumps?.length) for (const e of this.engines) {
+      const g = e.g, rate = new Float32Array(g.n), area = g.dx * g.dy;
+      let on = 0;
+      for (const p of this.pumps) {
+        const x = Math.floor((p.lon - g.lon0) / g.cell), y = Math.floor((g.lat1 - p.lat) / g.cell);
+        if (x < 0 || y < 0 || x >= g.nx || y >= g.ny) continue;
+        const i = y * g.nx + x;
+        if (e.fixed[i]) continue;
+        rate[i] += p.q / area; on++;
+      }
+      if (on) e.setPumps(rate, Float32Array.from(e.V, (v) => v + 1e-4));
+      this.pumpsOn.push(on);
+    }
   }
+  /** pumping stations placed on each level */
+  readonly pumpsOn: number[] = [];
+  private pumps: CountryScenario['pumps'];
 
   get steps() { return this.engines.reduce((a, e) => a + e.steps, 0); }
   get gpu() { return this.engines[0] instanceof GpuFloodEngine; }
@@ -276,13 +297,13 @@ export class CountrySimulation {
       for (const [d, a] of spread) { acc += a; d90 = d; if (acc >= 0.9 * km2) break; }
       if (l === 0) { floodedKm2 = km2; deepest = deep; depth90 = d90; } else { patchKm2 = km2; deepest = deep; depth90 = d90; }
     });
-    const T = this.engines[0].totals;
+    const T = this.engines[0].totals, last = this.engines[this.engines.length - 1].totals;
     let surface = 0;
     const c = this.engines[0];
     for (let i = 0; i < c.n; i++) if (!c.fixed[i]) surface += c.V[i];
     return {
       levels,
-      stats: { t: c.t - this.t0, floodedKm2, patchKm2, deepest, depth90, rainM3: T.rain, inflowM3: T.inflow, outflowM3: T.outflow + T.river, surfaceM3: surface * c.g.dx * c.g.dy },
+      stats: { t: c.t - this.t0, floodedKm2, patchKm2, deepest, depth90, rainM3: T.rain, inflowM3: T.inflow, outflowM3: T.outflow + T.river, surfaceM3: surface * c.g.dx * c.g.dy, pumpedM3: last.pumped },
     };
   }
 
