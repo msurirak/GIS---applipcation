@@ -57,7 +57,7 @@ async function init() {
   gpu = await floodGpu();
   const F = m.fine;
   // the renderer gets its own copy of the terrain
-  feed({ type: 'terrain', nx: F.nx, ny: F.ny, lon0: F.lon0, lat1: F.lat1, cell: F.cell, z: fine.z.slice(), w: fine.w.slice(), d: fine.d.slice() });
+  feed({ type: 'terrain', nx: F.nx, ny: F.ny, lon0: F.lon0, lat1: F.lat1, cell: F.cell, z: (fine.z as Int16Array).slice(), w: fine.w.slice(), d: fine.d.slice() });
   post({ type: 'ready', meta: m, engine: gpu ? 'gpu' : 'cpu' });
   // build the city's fine cells (storage tables, face sills) ahead and put them on the graphics card,
   // so the first run starts at once
