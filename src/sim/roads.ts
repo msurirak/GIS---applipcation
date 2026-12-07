@@ -18,8 +18,9 @@ export const RAISE_MIN = 0.3;
  *  their height is read from it. Narrower roads would read the buildings and trees beside them: they stay at
  *  ground level unless OpenStreetMap marks them as on an embankment. */
 export const MEASURED_CLASSES = 3;
-/** More than this above the ground is not the road itself but something over it (a skytrain viaduct, an
- *  expressway, trees): the road is then taken at ground level (m). */
+/** More than this above the ground (m): on a motorway, the motorway itself is on a viaduct (Bangkok's
+ *  expressways; that stretch is treated as a bridge); on other roads it is something over the road (a
+ *  skytrain or expressway viaduct, trees) and the road is taken at ground level. */
 export const ABOVE_ROAD = 4;
 
 export const WAY_BRIDGE = 1;

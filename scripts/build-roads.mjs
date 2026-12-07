@@ -94,16 +94,43 @@ function onGrid(roads, g, ground, dsm) {
     }
     flush();
   }
+  // Bangkok's expressways are motorways on viaducts, and not every stretch is tagged as a bridge. Where a
+  // motorway reads more than ABOVE_ROAD over the ground along at least 8 of 9 pixels, the motorway itself is
+  // up there: that stretch becomes a bridge (above the water, no bank). Other roads that read this high run
+  // under a skytrain or an expressway and stay at ground level (below).
+  const surfAt = (s, k) => {
+    const win = [];
+    for (let j = Math.max(0, k - 4); j <= Math.min(s.length - 1, k + 4); j++) if (Number.isFinite(s[j])) win.push(s[j]);
+    win.sort((a, b) => a - b);
+    return win.length >= 3 ? win[1] : win.length ? win[0] : NaN;
+  };
+  let viaduct = 0;
+  for (let i = ways.length - 1; i >= 0; i--) {
+    const w = ways[i];
+    if (w.r.cls !== 0 || w.r.bridge || w.r.tunnel) continue;
+    const s = w.pix.map((p) => dsm[p]);
+    const up = w.pix.map((p, k) => surfAt(s, k) - ground[p] / 100 > ABOVE_ROAD);
+    // runs shorter than 3 pixels follow their neighbours
+    for (let k = 0; k < up.length; ) { let e = k; while (e < up.length && up[e] === up[k]) e++; if (e - k < 3 && k > 0) for (let j = k; j < e; j++) up[j] = up[k - 1]; k = e; }
+    if (!up.some(Boolean)) continue;
+    const parts = [];
+    for (let k = 0; k < up.length; ) {
+      let e = k; while (e < up.length && up[e] === up[k]) e++;
+      // pieces overlap by one pixel so the road stays joined
+      const pix = w.pix.slice(Math.max(0, k - 1), e);
+      if (pix.length >= 2) parts.push({ r: up[k] ? { ...w.r, bridge: true } : w.r, pix });
+      if (up[k]) viaduct += e - k;
+      k = e;
+    }
+    ways.splice(i, 1, ...parts);
+  }
   let raised = 0, samples = 0;
   const byClass = ROAD_CLASSES.map(() => ({ n: 0, up: 0, sum: 0 }));
   for (const w of ways) {
     const n = w.pix.length, s = w.pix.map((p) => dsm[p]), cls = w.r.cls;
     w.z = new Int32Array(n);
     for (let k = 0; k < n; k++) {
-      const win = [];
-      for (let j = Math.max(0, k - 4); j <= Math.min(n - 1, k + 4); j++) if (Number.isFinite(s[j])) win.push(s[j]);
-      win.sort((a, b) => a - b);
-      const surf = win.length >= 3 ? win[1] : win.length ? win[0] : NaN;
+      const surf = surfAt(s, k);
       const gnd = ground[w.pix[k]] / 100;
       const measured = cls <= MEASURED_CLASSES || w.r.emb;
       let up = w.r.bridge || w.r.tunnel || !measured || !Number.isFinite(surf) ? 0 : surf - gnd;
@@ -115,7 +142,7 @@ function onGrid(roads, g, ground, dsm) {
       samples++;
     }
   }
-  return { ways, raised, samples, byClass };
+  return { ways, raised, samples, byClass, viaduct };
 }
 
 /** The pack: road names in the header, then per piece its road, flags and pixel chain. */
@@ -163,13 +190,14 @@ function pack(ways, g, meta) {
   log('Bangkok: ground and the 30 m elevation loaded');
   const box = { lon0: g.lon0, lon1: g.lon0 + g.nx * g.cell, lat1: g.lat1, lat0: g.lat1 - g.ny * g.cell };
   const roads = await roadsIn(box, 'bangkok');
-  const { ways, raised, samples, byClass } = onGrid(roads, g, fine.z, dsm);
+  const { ways, raised, samples, byClass, viaduct } = onGrid(roads, g, fine.z, dsm);
   const bin = zlib.gzipSync(pack(ways, g, { name: 'bangkok', osmDate, built: new Date().toISOString().slice(0, 10) }), { level: 9 });
   fs.writeFileSync(path.join(OUT, 'roads.bin'), bin);
   const km = (samples * fm.dx) / 1000;
   const lines = [
     `Bangkok roads (OpenStreetMap ${osmDate || 'date unknown'}): ${ways.length} pieces, about ${Math.round(km)} km of 30 m road pixels; roads.bin ${(bin.length / 1e6).toFixed(1)} MB`,
     `road pixels at least ${RAISE_MIN} m above the model ground: ${Math.round((100 * raised) / samples)}%`,
+    `motorway pixels on a viaduct not tagged as a bridge (read over ${ABOVE_ROAD} m): ${viaduct}`,
     ...ROAD_CLASSES.map((c, i) => `  ${c.padEnd(13)} ${String(byClass[i].n).padStart(8)} pixels, ${Math.round((100 * byClass[i].up) / Math.max(1, byClass[i].n))}% raised, mean raise ${(byClass[i].sum / Math.max(1, byClass[i].up)).toFixed(2)} m (cap ${RAISE_CAP[i]} m)`),
   ];
   for (const l of lines) log(l);
