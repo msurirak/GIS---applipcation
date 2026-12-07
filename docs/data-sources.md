@@ -152,6 +152,19 @@ Irrigation, water-supply and unknown-use stations, and stations with only a subd
 position, stay on the map but do not drain. The pumped water leaves the model; it is not added back to the
 river downstream.
 
+## 2b. Roads (OpenStreetMap)
+
+| What | Source | Size | Fields used | Used for |
+|---|---|---|---|---|
+| Roads in Bangkok's model area | Geofabrik extract of OpenStreetMap for Thailand (`https://download.geofabrik.de/asia/thailand-latest.osm.pbf`), filtered with osmium-tool to `highway=motorway, trunk, primary, secondary, tertiary, unclassified, residential` and their links; © OpenStreetMap contributors (ODbL) | 229,736 road pieces, 24,888 named roads, about 51,000 km of 30 m road pixels (extract of 6 December 2026) | `highway`, `name`, `name:en`, `ref`, `bridge`, `tunnel`, `covered`, `layer`, `embankment` | Roads that hold and steer water, depth on each road, roads cut off |
+| Road height | Copernicus GLO-30 along the road (same source as the ground) | 30 m | elevation | How far a road stands above the ground |
+
+How the road height is read, and its limits:
+- Only roads wide enough to fill most of a 30 m pixel are measured (motorway, trunk, primary, secondary). Along a narrow soi the pixel shows the houses on both sides: in a first build that measured every road, 65% of residential streets came out at the 0.5 m cap, which is the buildings, not the street. Narrow roads therefore stay at ground level unless OpenStreetMap tags them `embankment=yes` (no such street was found in Bangkok's area).
+- A reading more than 4 m above the ground along 8 of 9 pixels of a motorway means the motorway is on a viaduct: Bangkok's expressways are motorways, and not every elevated stretch is tagged `bridge=yes` (a first build left the Chaloem Mahanakhon Expressway at ground level and flooded it). Those stretches are treated as bridges. On other roads such a reading is something over the road (the BTS and MRT viaducts, an expressway, trees) and the road counts as ground level.
+- Measured roads: 18% of motorway pixels raised (most of Bangkok's motorways are tagged as bridges), 44% of trunk, 45% of primary and 53% of secondary road pixels, on average about 1 m above the ground. These are readings of a ±1 m elevation model, not surveyed road levels.
+- Depth limits for people and cars follow the US National Weather Service ("Turn Around Don't Drown"): 15 cm of moving water can knock an adult over, 30 cm can carry off a small car, 45–60 cm larger vehicles. Still water is less dangerous; the app labels the depth bands only.
+
 ## 3. Sources checked that the app cannot read
 
 | Source | Status on 6 Dec 2026 | What the app does instead |

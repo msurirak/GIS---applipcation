@@ -6,7 +6,7 @@
 // lowest pixels are wet and deep, with more water the level rises and spreads. Faces between
 // cells keep the sill height of each 30 m lane water has to cross. So a 180 m run still puts
 // water on the low streets and stops at walls, and all levels describe the same ground.
-import { W_CLASS, W_DIKE, W_POND, W_RIVER, W_SEA, type Fine } from './terrain.ts';
+import { W_CLASS, W_DIKE, W_POND, W_RIVER, W_SEA, type Fine, type RoadLines } from './terrain.ts';
 
 export type Factor = 1 | 2 | 3 | 6;
 
@@ -291,6 +291,8 @@ export function buildLevel(fine: Fine, fm: FineMeta, geom: LevelGeom, opts: Leve
     }
   }
 
+  if (fine.roads && f > 1) roadWeirs(fine.roads, geom, fine, sillX, sillY, L);
+
   const out = {
     ...geom, sub: 1 as Sub, n, M, L,
     dx: fm.dx * f, dy: fm.dy * f, lon0: fm.lon0 + geom.fx0 * fm.cell, lat1: fm.lat1 - geom.fy0 * fm.cell, cell: fm.cell * f,
@@ -375,4 +377,48 @@ export function depthSumBelow(lv: Level, i: number, eta: number, thr: number): n
     }
   }
   return sum / ns;
+}
+
+/** Raised roads on coarse cells. Inside a 90 or 180 m cell a road embankment would not stop anything (the
+ *  cell is one pool), so, as flood models do with levees and embankments ("weirs" in SFINCS), each raised
+ *  road is moved onto the nearest cell edges: its pixel chain is snapped to cell corners and every edge
+ *  between two snapped corners gets the road surface as its sill. Water crosses there only over the road,
+ *  except through the lanes where a canal or river crosses the edge (the road bridges or culverts it):
+ *  as many of the lowest lanes as there are water pixels along the edge stay as they were. */
+export function roadWeirs(r: RoadLines, geom: LevelGeom, fine: Fine, sillX: Float32Array, sillY: Float32Array, L: number) {
+  const f = geom.factor, { nx, ny } = geom, FX = fine.nx, FY = fine.ny;
+  const crestX = new Map<number, number>(), crestY = new Map<number, number>();
+  const put = (m: Map<number, number>, face: number, crest: number) => { const have = m.get(face); if (have === undefined || crest > have) m.set(face, crest); };
+  for (let w = 0; w < r.wayOff.length; w++) {
+    const o = r.wayOff[w], end = o + r.wayLen[w];
+    for (let k = o; k + 1 < end; k++) {
+      if (!r.raised[k] || !r.raised[k + 1]) continue;
+      const p0 = r.pix[k], p1 = r.pix[k + 1];
+      const i0 = Math.round(((p0 % FX) + 0.5 - geom.fx0) / f), j0 = Math.round((Math.floor(p0 / FX) + 0.5 - geom.fy0) / f);
+      const i1 = Math.round(((p1 % FX) + 0.5 - geom.fx0) / f), j1 = Math.round((Math.floor(p1 / FX) + 0.5 - geom.fy0) / f);
+      const crest = Math.min(r.z[k], r.z[k + 1]) / 100;
+      // along a row of corners: the north face of cell (min(i0, i1), j0)
+      if (i0 !== i1) { const i = Math.min(i0, i1); if (i >= 0 && i < nx && j0 >= 1 && j0 < ny) put(crestY, j0 * nx + i, crest); }
+      // then along a column of corners: the west face of cell (i1, min(j0, j1))
+      if (j0 !== j1) { const j = Math.min(j0, j1); if (j >= 0 && j < ny && i1 >= 1 && i1 < nx) put(crestX, j * (nx + 1) + i1, crest); }
+    }
+  }
+  const wet = (px: number, py: number) => {
+    if (px < 0 || py < 0 || px >= FX || py >= FY) return false;
+    const w = fine.w[py * FX + px];
+    return (w & W_CLASS) >= 2 || (w & (W_SEA | W_POND)) !== 0;
+  };
+  for (const [face, crest] of crestY) {
+    const j = Math.floor(face / nx), i = face % nx, ya = geom.fy0 + j * f - 1;
+    let open = 0;
+    for (let x = geom.fx0 + i * f; x < geom.fx0 + (i + 1) * f; x++) if (wet(x, ya) || wet(x, ya + 1)) open++;
+    for (let q = face * L + open; q < face * L + L; q++) if (sillY[q] < crest) sillY[q] = crest;
+  }
+  for (const [face, crest] of crestX) {
+    const j = Math.floor(face / (nx + 1)), i = face % (nx + 1), xa = geom.fx0 + i * f - 1;
+    let open = 0;
+    for (let y = geom.fy0 + j * f; y < geom.fy0 + (j + 1) * f; y++) if (wet(xa, y) || wet(xa + 1, y)) open++;
+    for (let q = face * L + open; q < face * L + L; q++) if (sillX[q] < crest) sillX[q] = crest;
+  }
+  return crestX.size + crestY.size;
 }

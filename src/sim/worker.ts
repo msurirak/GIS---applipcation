@@ -6,6 +6,7 @@ import type { AreaRequest } from './grid.ts';
 import type { GridMeta } from './scenario.ts';
 import { defaultScenario, type Scenario } from './presets.ts';
 import { floodGpu, levelOnGpu } from './gpu.ts';
+import { markRaised, parseRoads, roadMeta, withRoads, type RoadMeta, type RoadNet } from './roads.ts';
 
 export type WorkerIn =
   | { type: 'init'; base: string; port: MessagePort }
@@ -17,7 +18,7 @@ export type WorkerIn =
   | { type: 'selftest'; id: number; scenario: Scenario; area: AreaRequest; frames: number };
 
 export type WorkerOut =
-  | { type: 'ready'; meta: GridMeta; engine: 'gpu' | 'cpu' }
+  | { type: 'ready'; meta: GridMeta; engine: 'gpu' | 'cpu'; roads: RoadMeta | null }
   | { type: 'progress'; id: number; share: number; elapsed: number }
   | { type: 'start'; id: number; levels: LevelInfo[]; focus: number[]; frames: number; duration: number; cells: number; replay?: boolean }
   | { type: 'frame'; id: number; index: number; info: FrameInfo; elapsed: number }
@@ -29,7 +30,9 @@ export type WorkerOut =
 /** Messages for the render worker. */
 export type RenderFeed =
   | { type: 'terrain'; nx: number; ny: number; lon0: number; lat1: number; cell: number; z: Int16Array; w: Uint8Array; d: Uint8Array }
-  | { type: 'start'; id: number; levels: { info: LevelInfo; sEta: Float32Array; sN: Uint8Array | Uint16Array }[]; crest: number; focus: number[]; frames: number }
+  | { type: 'start'; id: number; levels: { info: LevelInfo; sEta: Float32Array; sN: Uint8Array | Uint16Array }[]; crest: number; focus: number[]; frames: number; roads: boolean }
+  // the road pixels (see roads.ts), once after the terrain
+  | { type: 'roads'; pix: Int32Array; z: Int32Array; raised: Uint8Array; wayOff: Int32Array; wayLen: Int32Array; wayFlags: Uint8Array; wayRoad: Int32Array; roadClass: Uint8Array; roadNamed: Uint8Array }
   | { type: 'frame'; id: number; index: number; levels: Int16Array[] }
   | { type: 'done'; id: number; results: LevelResult[] };
 
@@ -37,6 +40,10 @@ const ctx = self as unknown as { postMessage(m: WorkerOut, transfer?: Transferab
 let base = '/';
 let meta: GridMeta | null = null;
 let fine: Fine | null = null;
+/** the same ground with raised roads written in (null: no road file) */
+let fineRoads: Fine | null = null;
+/** the ground a scenario runs on: with raised roads unless switched off (runs saved before roads: bare) */
+const groundFor = (s: Scenario) => (s.roadBanks && fineRoads ? fineRoads : fine!);
 let port: MessagePort | null = null;
 let activeId = 0;
 /** the graphics card, when this browser offers WebGPU (null: CPU only) */
@@ -47,23 +54,39 @@ const feed = (m: RenderFeed, transfer: Transferable[] = []) => port?.postMessage
 const pause = () => new Promise<void>((r) => setTimeout(r, 0));
 
 async function init() {
-  const [m, packed] = await Promise.all([
+  const [m, packed, roadsRaw] = await Promise.all([
     fetch(`${base}sim/grid.json`).then((r) => { if (!r.ok) throw new Error(`Could not load grid.json (${r.status})`); return r.json() as Promise<GridMeta>; }),
     fetch(`${base}sim/terrain.bin`).then((r) => { if (!r.ok) throw new Error(`Could not load the terrain (${r.status})`); return r.arrayBuffer(); }),
+    // roads are optional: without the file the model runs on bare ground
+    fetch(`${base}sim/roads.bin`).then((r) => (r.ok ? r.arrayBuffer() : null), () => null),
   ]);
   fine = parseTerrain(await gunzipIfNeeded(packed));
   if (fine.nx !== m.fine.nx || fine.ny !== m.fine.ny) throw new Error('Terrain and grid.json do not match; run "npm run data" again');
   meta = m;
+  let net: RoadNet | null = null;
+  if (roadsRaw) {
+    try {
+      net = parseRoads(await gunzipIfNeeded(roadsRaw));
+      if (net.grid.nx !== fine.nx || net.grid.ny !== fine.ny) throw new Error('road file does not fit the terrain');
+      markRaised(net, fine);
+      fineRoads = withRoads(fine, net);
+    } catch (err) { console.warn('Roads not loaded:', err); net = null; fineRoads = null; }
+  }
   gpu = await floodGpu();
   const F = m.fine;
-  // the renderer gets its own copy of the terrain
+  // the renderer gets its own copy of the terrain (bare ground) and of the road pixels
   feed({ type: 'terrain', nx: F.nx, ny: F.ny, lon0: F.lon0, lat1: F.lat1, cell: F.cell, z: (fine.z as Int16Array).slice(), w: fine.w.slice(), d: fine.d.slice() });
-  post({ type: 'ready', meta: m, engine: gpu ? 'gpu' : 'cpu' });
+  if (net) {
+    const roadClass = Uint8Array.from(net.roads, (r) => r[3]), roadNamed = Uint8Array.from(net.roads, (r) => (r[0] || r[1] || r[2] ? 1 : 0));
+    feed({ type: 'roads', pix: net.pix.slice(), z: net.z.slice(), raised: net.raised.slice(), wayOff: net.wayOff.slice(), wayLen: net.wayLen.slice(), wayFlags: net.wayFlags.slice(), wayRoad: net.wayRoad.slice(), roadClass, roadNamed });
+  }
+  post({ type: 'ready', meta: m, engine: gpu ? 'gpu' : 'cpu', roads: net ? roadMeta(net, F.dx) : null });
   // build the city's fine cells (storage tables, face sills) ahead and put them on the graphics card,
   // so the first run starts at once
   setTimeout(() => {
     try {
-      const city = prebuildCity(fine!, m, defaultScenario());
+      const s = defaultScenario();
+      const city = prebuildCity(groundFor(s), m, s);
       if (gpu) levelOnGpu(gpu, city);
     } catch (err) { console.warn('Could not build the city level ahead:', err); }
   }, 0);
@@ -73,14 +96,14 @@ async function run(id: number, scenario: Scenario, area: AreaRequest, frames: nu
   if (!meta || !fine) throw new Error('Simulator data is not loaded yet');
   activeId = id;
   const t0 = performance.now();
-  const sim = new Simulation(fine, meta, scenario, area, frames, replay, replay ? null : gpu);
+  const sim = new Simulation(groundFor(scenario), meta, scenario, area, frames, replay, replay ? null : gpu);
   try { await runSim(sim, id, scenario, area, frames, replay, t0); } finally { sim.destroy(); }
 }
 
 async function runSim(sim: Simulation, id: number, scenario: Scenario, area: AreaRequest, frames: number, replay: boolean, t0: number) {
   const levels = sim.info();
   // the render worker gets the levels first, then the page hears about the start
-  feed({ type: 'start', id, levels: sim.levels.map((l, i) => ({ info: levels[i], sEta: l.sEta, sN: l.sN })), crest: scenario.river.dikeCrest, focus: area.mode === 'detail' ? area.districts : [], frames });
+  feed({ type: 'start', id, levels: sim.levels.map((l, i) => ({ info: levels[i], sEta: l.sEta, sN: l.sN })), crest: scenario.river.dikeCrest, focus: area.mode === 'detail' ? area.districts : [], frames, roads: !!(scenario.roadBanks && fineRoads) });
   post({ type: 'start', id, levels, focus: [...sim.focus], frames, duration: sim.duration, cells: sim.cells, replay });
   if (replay) return;
 
@@ -143,7 +166,7 @@ async function selfTest(id: number, scenario: Scenario, area: AreaRequest, frame
   if (!gpu) return { error: 'No WebGPU on this browser' };
   const go = async (dev: GPUDevice | null) => {
     const t0 = performance.now();
-    const sim = new Simulation(fine!, meta!, scenario, area, frames, false, dev);
+    const sim = new Simulation(groundFor(scenario), meta!, scenario, area, frames, false, dev);
     for (let k = 1; k <= frames; k++) while (await sim.advanceChunkAsync(k * sim.frameDt));
     await sim.sync(true);
     const ms = performance.now() - t0;

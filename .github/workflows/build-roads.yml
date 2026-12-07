@@ -1,0 +1,69 @@
+# Builds the road files of the flood model (public/sim/roads.bin) from OpenStreetMap (Geofabrik's Thailand
+# extract) and Copernicus GLO-30 elevation, and commits them to the branch it ran on. Runs when the road build
+# changes on a roads branch, or by hand. Takes a few minutes.
+name: Build roads
+
+on:
+  push:
+    branches: [roads, roads-*]
+    paths:
+      - scripts/build-roads.mjs
+      - scripts/lib/copernicus.mjs
+      - src/sim/roads.ts
+      - src/sim/pack.ts
+      - .github/workflows/build-roads.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-roads-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Install osmium-tool
+        run: sudo apt-get update -q && sudo apt-get install -y -q osmium-tool
+      - uses: actions/cache@v4
+        with:
+          path: data/roads-dem
+          key: roads-elevation-v1
+      # the OpenStreetMap extract is kept for a week, so repeated builds do not download it again
+      - id: week
+        run: echo "w=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: data/osm/thailand-latest.osm.pbf
+          key: osm-thailand-${{ steps.week.outputs.w }}
+      - name: Download the OpenStreetMap extract (Geofabrik)
+        run: |
+          mkdir -p data/osm
+          [ -s data/osm/thailand-latest.osm.pbf ] || curl -fL --retry 6 --retry-delay 20 --retry-all-errors -A "bangkok-flood-simulator data build (github.com/msurirak/GIS---applipcation)" -o data/osm/thailand-latest.osm.pbf https://download.geofabrik.de/asia/thailand-latest.osm.pbf
+          ls -la data/osm
+      - name: Build the roads
+        env:
+          TH_CACHE: data/roads-dem
+          OSM_CACHE: data/osm
+        run: |
+          set -o pipefail
+          node --max-old-space-size=6000 scripts/build-roads.mjs 2>&1 | tee build-roads.log
+      - name: Commit the road files
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cp build-roads.log public/sim/roads-build-log.txt || true
+          for f in public/sim/roads.bin public/sim/roads-log.txt public/sim/roads-build-log.txt; do [ -f "$f" ] && git add "$f"; done
+          git diff --cached --quiet && exit 0
+          git commit -m "Road files (built by GitHub Actions run ${{ github.run_id }})"
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"

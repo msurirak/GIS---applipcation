@@ -7,6 +7,9 @@ import { type Ctx, districtName, fmt, fmtDepth, fmtHours } from '../ctx.ts';
 import { GROUND_STOPS, GROUND_TICKS } from '../render/flood-render.ts';
 import { DEPTH_STOPS, DEPTH_TICKS, DURATION_STOPS, DURATION_TICKS, START_STOPS, START_TICKS, SHARE_STOPS, SEVERITY_COLORS, causeCss, gradientCss } from '../colors.ts';
 import { CAUSES } from '../sim/engine.ts';
+import { MEASURED_CLASSES, ROAD_STATUS, roadName, roadStatus } from '../sim/roads.ts';
+import { className } from './roads-panel.ts';
+import type { PointInfo } from '../render/flood-render.ts';
 import { districtSettings } from '../sim/scenario.ts';
 import { TUNNELS } from '../sim/presets.ts';
 import { EVENT_DAYS, eventDayAt } from '../data/sept2026.ts';
@@ -19,6 +22,24 @@ import { floodRecurrence } from '../data/live.ts';
 import { BAND_COLORS, BREAKS, rampCss, rgb, seaCss } from '../map/terrain.ts';
 
 const Lx = (en: string, th: string) => pick({ en, th });
+
+/** Rows of the click card for the road under the point (OpenStreetMap; height from the 30 m elevation). */
+function roadRows(rd: PointInfo['road']): [string, string][] {
+  const meta = ctx.client.roads;
+  if (!rd || !meta) return [];
+  const name = roadName(meta.roads[rd.id], state.lang) || Lx('(no name)', '(ไม่มีชื่อ)');
+  const st = ROAD_STATUS[roadStatus(rd.depth)];
+  const rows: [string, string][] = [[Lx('Road', 'ถนน'), `${name} · ${className(rd.cls)}`]];
+  if (rd.bridge) rows.push([Lx('On the road', 'บนถนน'), Lx('Bridge or flyover: above the water', 'สะพานหรือทางยกระดับ: อยู่เหนือน้ำ')]);
+  else {
+    rows.push([Lx('Water on the road', 'น้ำบนถนน'), `${fmtDepth(rd.depth)} · ${t(`road.${st.key}` as Key)}`]);
+    if (rd.maxDepth !== null) rows.push([Lx('Deepest on the road (run)', 'ลึกสุดบนถนน (ทั้งการจำลอง)'), `${fmtDepth(rd.maxDepth)} · ${t(`road.${ROAD_STATUS[roadStatus(rd.maxDepth)].key}` as Key)}`]);
+    const up = rd.surface - rd.ground;
+    rows.push([Lx('Road surface', 'ระดับผิวถนน'), `${rd.surface.toFixed(2)} ${t('unit.m')} · ${rd.raised ? Lx(`${up.toFixed(1)} m above the ground`, `สูงกว่าพื้นดิน ${up.toFixed(1)} ม.`) : rd.cls > MEASURED_CLASSES ? Lx('taken at ground level (too narrow to measure at 30 m)', 'ถือว่าอยู่ระดับพื้นดิน (แคบเกินกว่าจะวัดได้ที่ 30 ม.)') : Lx('at ground level', 'ระดับเดียวกับพื้นดิน')}`]);
+    if (rd.tunnel) rows.push(['', Lx('Underpass or tunnel: it can be deeper than shown', 'ทางลอดหรืออุโมงค์: อาจลึกกว่าที่แสดง')]);
+  }
+  return rows;
+}
 const PIN_ICON = '<path d="M9 3h6l-1 6 3 3H7l3-3zM12 12v9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>';
 
 let ctx: Ctx;
@@ -66,6 +87,11 @@ export function renderLegend() {
     body = [h('h4', null, t('legend.cause')), ...CAUSES.map((c, i) => h('div', { class: 'row' }, h('span', { class: 'sw', style: `background:${causeCss(i, th)}` }), t(`cause.${c}` as Key)))];
   } else {
     body = [h('h4', null, t('legend.district')), h('div', { class: 'bar', style: `background:${gradientCss(SHARE_STOPS[th])}` }), ticks(['0', '5', '15', '30', '50%'])];
+  }
+  // flooded roads drawn on top of the picture
+  if (r && state.layers.roads && ctx.client.roads && effective !== 'district' && effective !== 'cause') {
+    body.push(h('div', { class: 'lod', style: 'margin-top:6px' }, effective === 'depth' || effective === 'ground' ? Lx('Roads now', 'ถนนตอนนี้') : Lx('Roads at their worst', 'ถนนช่วงที่แย่ที่สุด')),
+      ...ROAD_STATUS.slice(1).map((st) => h('div', { class: 'row' }, h('span', { style: `width:14px;height:0;border-top:3px solid rgb(${st.colour.join(',')})` }), t(`road.${st.key}` as Key))));
   }
   // which level of detail the picture comes from
   if (r && effective !== 'district' && effective !== 'ground') {
@@ -120,6 +146,7 @@ export function renderLayers() {
     ['canals', 'layers.canals'], ['infra', 'layers.infra'], ['zones', 'layers.zones'], ['districts', 'layers.districts'],
     ['flow', 'layers.flow'], ['links', 'layers.links'],
     ['risk', 'layers.risk'], ['subdistrict', 'layers.subdistrict'], ['flood2011', 'layers.flood2011'],
+    ...(ctx.client.roads ? [['roads', 'layers.roads'] as [keyof typeof state.layers, Key]] : []),
   ];
   const cmp = (['swipe', 'side', 'off'] as const).map((m) => {
     const input = h('input', { type: 'radio', name: 'cmp', checked: compareNow() === m });
@@ -143,7 +170,7 @@ export function renderLayers() {
     h('div', { class: 'grp' }, Lx('Simulation map', 'แผนที่จำลอง')),
     ...items.map(([k, key]) => {
       const input = h('input', { type: 'checkbox', checked: state.layers[k] });
-      input.addEventListener('change', () => { state.layers[k] = input.checked; emit('layers'); });
+      input.addEventListener('change', () => { state.layers[k] = input.checked; if (k === 'roads') emit('overlay', 'layers'); else emit('layers'); });
       return h('label', null, input, t(key));
     }),
     ...extra,
@@ -375,6 +402,7 @@ export function showInspector(hit: MapHit) {
           if (p.duration) extra.push([t('insp.duration'), fmtHours(p.duration / 3600)]);
           if (p.cause !== null) extra.push([t('insp.cause'), t(`cause.${CAUSES[p.cause]}` as Key)]);
         }
+        extra.push(...roadRows(p.road));
         extra.push([t('insp.level'), `${p.metres} m${p.metres < 180 ? '' : ` · ${t('insp.terrain30')}`}`]);
         if (state.engine) {
           if (p.cell) extra.push([t('insp.cell'), `#${p.cell.x}, ${p.cell.y} · ${p.cell.size} m`]);

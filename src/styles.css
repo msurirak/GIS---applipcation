@@ -505,3 +505,7 @@ body.terrain.compare-off #legend, body.terrain.compare-off .timeline { display: 
 /* Thailand mode: one map showing the country model; Bangkok's legend, timeline, event card and view switch step aside */
 body.country #legend, body.country .timeline, body.country #realCard, body.country #terrainLegend, body.country #compareSeg { display: none !important; }
 body.country .chip { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+
+/* roads in the results */
+.road-bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; margin: 2px 0 8px; background: var(--surface-2); }
+.road-bar i { display: block; height: 100%; }
