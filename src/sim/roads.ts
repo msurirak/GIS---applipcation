@@ -10,15 +10,22 @@ export function roadClass(highway?: string): number {
   if (!highway) return -1;
   return ROAD_CLASSES.indexOf(highway.replace(/_link$/, '') as RoadClass);
 }
-/** Highest a road of each class may stand above the ground in the model (m). The 30 m elevation cannot tell
- *  a road embankment from buildings and trees next to a narrow road, so small roads are capped low.
- *  (Assumption of this model, not a measured value.) */
+/** Highest a road of each class may stand above the ground in the model (m). (Assumption of this model.) */
 export const RAISE_CAP = [3, 3, 2, 1.5, 1, 0.5, 0.5];
 /** Below this a difference between road and ground is taken as noise of the elevation data (m). */
 export const RAISE_MIN = 0.3;
+/** Classes up to this index (motorway to secondary) are wide enough to fill most of a 30 m elevation pixel, so
+ *  their height is read from it. Narrower roads would read the buildings and trees beside them: they stay at
+ *  ground level unless OpenStreetMap marks them as on an embankment. */
+export const MEASURED_CLASSES = 3;
+/** More than this above the ground is not the road itself but something over it (a skytrain viaduct, an
+ *  expressway, trees): the road is then taken at ground level (m). */
+export const ABOVE_ROAD = 4;
 
 export const WAY_BRIDGE = 1;
 export const WAY_TUNNEL = 2;
+/** OpenStreetMap marks the road as on an embankment */
+export const WAY_EMBANKMENT = 4;
 
 export interface RoadGrid { lon0: number; lat1: number; cell: number; nx: number; ny: number }
 export interface RoadNet extends RoadLines {
