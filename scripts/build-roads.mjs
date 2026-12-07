@@ -2,10 +2,13 @@
 //  - public/sim/roads.bin: roads in Bangkok's model area, each as a chain of 30 m ground pixels with the
 //    height of its surface, bridges and tunnels marked. The simulation raises the ground to the road where
 //    the road is higher (roads as low banks) and reads the depth on every road.
-// Road height: Copernicus GLO-30 along the road, the second lowest of 9 pixels around each point (about
-// 270 m of road; this drops buildings, trees and cars that fall into a 30 m pixel and matches the 15th
-// percentile used for the model ground). Less than RAISE_MIN above the ground counts as at ground level;
-// above that the road stands up to RAISE_CAP of its class above the ground (see src/sim/roads.ts).
+// Road height (see src/sim/roads.ts): for roads wide enough to fill most of a 30 m pixel (motorway to
+// secondary), Copernicus GLO-30 along the road, the second lowest of 9 pixels around each point (about 270 m
+// of road; this drops cars, trees and buildings that fall into a pixel and matches the 15th percentile used
+// for the model ground). Less than RAISE_MIN above the ground counts as at ground level, more than
+// ABOVE_ROAD is something over the road (skytrain, expressway) and also counts as ground level; in between
+// the road stands up to RAISE_CAP of its class above the ground. Narrower roads stay at ground level unless
+// OpenStreetMap tags them embankment=yes.
 // Needs osmium-tool. Downloads are cached in data/osm and data/th.
 // Usage: node scripts/build-roads.mjs
 import fs from 'node:fs';
@@ -16,7 +19,7 @@ import { execFileSync } from 'node:child_process';
 import { setCache, download, mosaic } from './lib/copernicus.mjs';
 import { parseTerrain } from '../src/sim/terrain.ts';
 import { encodePack } from '../src/sim/pack.ts';
-import { RAISE_CAP, RAISE_MIN, ROAD_CLASSES, roadClass } from '../src/sim/roads.ts';
+import { ABOVE_ROAD, MEASURED_CLASSES, RAISE_CAP, RAISE_MIN, ROAD_CLASSES, roadClass, WAY_BRIDGE, WAY_EMBANKMENT, WAY_TUNNEL } from '../src/sim/roads.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const OUT = path.join(ROOT, 'public', 'sim');
@@ -56,6 +59,7 @@ async function roadsIn(box, label) {
     out.push({
       c: f.geometry.coordinates, cls, name: p.name || '', en: p['name:en'] || '', ref: p.ref || '',
       bridge: (p.bridge && p.bridge !== 'no') || layer > 0, tunnel: (p.tunnel && p.tunnel !== 'no') || p.covered === 'yes' || layer < 0,
+      emb: p.embankment === 'yes',
     });
   }
   log(`${label}: ${out.length} road pieces`);
@@ -101,8 +105,9 @@ function onGrid(roads, g, ground, dsm) {
       win.sort((a, b) => a - b);
       const surf = win.length >= 3 ? win[1] : win.length ? win[0] : NaN;
       const gnd = ground[w.pix[k]] / 100;
-      let up = w.r.bridge || w.r.tunnel || !Number.isFinite(surf) ? 0 : surf - gnd;
-      if (up < RAISE_MIN) up = 0;
+      const measured = cls <= MEASURED_CLASSES || w.r.emb;
+      let up = w.r.bridge || w.r.tunnel || !measured || !Number.isFinite(surf) ? 0 : surf - gnd;
+      if (up < RAISE_MIN || up > ABOVE_ROAD) up = 0;
       up = Math.min(up, RAISE_CAP[cls]);
       w.z[k] = Math.round((gnd + up) * 100);
       byClass[cls].n++;
@@ -122,7 +127,7 @@ function pack(ways, g, meta) {
     const key = `${w.r.cls}|${w.r.name}|${w.r.ref}`;
     let id = ids.get(key);
     if (id === undefined) { id = roads.length; ids.set(key, id); roads.push([w.r.name, w.r.en, w.r.ref, w.r.cls]); }
-    wayRoad[i] = id; wayFlags[i] = (w.r.bridge ? 1 : 0) | (w.r.tunnel ? 2 : 0); wayStart[i] = w.pix[0]; wayLen[i] = w.pix.length;
+    wayRoad[i] = id; wayFlags[i] = (w.r.bridge ? WAY_BRIDGE : 0) | (w.r.tunnel ? WAY_TUNNEL : 0) | (w.r.emb ? WAY_EMBANKMENT : 0); wayStart[i] = w.pix[0]; wayLen[i] = w.pix.length;
     total += w.pix.length;
   });
   const dirs = new Uint8Array(total), z = new Int32Array(total);

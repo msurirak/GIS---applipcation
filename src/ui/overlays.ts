@@ -7,7 +7,7 @@ import { type Ctx, districtName, fmt, fmtDepth, fmtHours } from '../ctx.ts';
 import { GROUND_STOPS, GROUND_TICKS } from '../render/flood-render.ts';
 import { DEPTH_STOPS, DEPTH_TICKS, DURATION_STOPS, DURATION_TICKS, START_STOPS, START_TICKS, SHARE_STOPS, SEVERITY_COLORS, causeCss, gradientCss } from '../colors.ts';
 import { CAUSES } from '../sim/engine.ts';
-import { ROAD_STATUS, roadName, roadStatus } from '../sim/roads.ts';
+import { MEASURED_CLASSES, ROAD_STATUS, roadName, roadStatus } from '../sim/roads.ts';
 import { className } from './roads-panel.ts';
 import type { PointInfo } from '../render/flood-render.ts';
 import { districtSettings } from '../sim/scenario.ts';
@@ -35,7 +35,7 @@ function roadRows(rd: PointInfo['road']): [string, string][] {
     rows.push([Lx('Water on the road', 'น้ำบนถนน'), `${fmtDepth(rd.depth)} · ${t(`road.${st.key}` as Key)}`]);
     if (rd.maxDepth !== null) rows.push([Lx('Deepest on the road (run)', 'ลึกสุดบนถนน (ทั้งการจำลอง)'), `${fmtDepth(rd.maxDepth)} · ${t(`road.${ROAD_STATUS[roadStatus(rd.maxDepth)].key}` as Key)}`]);
     const up = rd.surface - rd.ground;
-    rows.push([Lx('Road surface', 'ระดับผิวถนน'), `${rd.surface.toFixed(2)} ${t('unit.m')} · ${rd.raised ? Lx(`${up.toFixed(1)} m above the ground`, `สูงกว่าพื้นดิน ${up.toFixed(1)} ม.`) : Lx('at ground level', 'ระดับเดียวกับพื้นดิน')}`]);
+    rows.push([Lx('Road surface', 'ระดับผิวถนน'), `${rd.surface.toFixed(2)} ${t('unit.m')} · ${rd.raised ? Lx(`${up.toFixed(1)} m above the ground`, `สูงกว่าพื้นดิน ${up.toFixed(1)} ม.`) : rd.cls > MEASURED_CLASSES ? Lx('taken at ground level (too narrow to measure at 30 m)', 'ถือว่าอยู่ระดับพื้นดิน (แคบเกินกว่าจะวัดได้ที่ 30 ม.)') : Lx('at ground level', 'ระดับเดียวกับพื้นดิน')}`]);
     if (rd.tunnel) rows.push(['', Lx('Underpass or tunnel: it can be deeper than shown', 'ทางลอดหรืออุโมงค์: อาจลึกกว่าที่แสดง')]);
   }
   return rows;
