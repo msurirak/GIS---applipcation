@@ -1,0 +1,295 @@
+{
+ "built": "2026-12-07",
+ "grid": {
+  "lon0": 97.3,
+  "lat1": 21.5,
+  "cell": 0.025,
+  "nx": 336,
+  "ny": 636,
+  "dx": 2706,
+  "dy": 2783
+ },
+ "patches": [
+  {
+   "id": "p1",
+   "name": {
+    "en": "Phra Nakhon Si Ayutthaya Province",
+    "th": "จังหวัดพระนครศรีอยุธยา"
+   },
+   "lon0": 100,
+   "lat1": 14.45,
+   "size": 0.5,
+   "cx0": 108,
+   "cy0": 282,
+   "cells": 90000,
+   "proneKm2": 2581,
+   "bytes": 4085160,
+   "biggestRiverKm2": 117986
+  },
+  {
+   "id": "p2",
+   "name": {
+    "en": "Chachoengsao Province",
+    "th": "จังหวัดฉะเชิงเทรา"
+   },
+   "lon0": 100.75,
+   "lat1": 14,
+   "size": 0.5,
+   "cx0": 138,
+   "cy0": 300,
+   "cells": 90000,
+   "proneKm2": 1777,
+   "bytes": 3988720,
+   "biggestRiverKm2": 25474
+  },
+  {
+   "id": "p3",
+   "name": {
+    "en": "Phitsanulok Province",
+    "th": "จังหวัดพิษณุโลก"
+   },
+   "lon0": 99.9,
+   "lat1": 17.05,
+   "size": 0.5,
+   "cx0": 104,
+   "cy0": 178,
+   "cells": 90000,
+   "proneKm2": 1370,
+   "bytes": 4248935,
+   "biggestRiverKm2": 40694
+  },
+  {
+   "id": "p4",
+   "name": {
+    "en": "Phra Nakhon Si Ayutthaya Province",
+    "th": "จังหวัดพระนครศรีอยุธยา"
+   },
+   "lon0": 100.5,
+   "lat1": 14.5,
+   "size": 0.5,
+   "cx0": 128,
+   "cy0": 280,
+   "cells": 90000,
+   "proneKm2": 1340,
+   "bytes": 4220253,
+   "biggestRiverKm2": 117905
+  },
+  {
+   "id": "p5",
+   "name": {
+    "en": "Sing Buri Province",
+    "th": "จังหวัดสิงห์บุรี"
+   },
+   "lon0": 100.2,
+   "lat1": 15,
+   "size": 0.5,
+   "cx0": 116,
+   "cy0": 260,
+   "cells": 90000,
+   "proneKm2": 1138,
+   "bytes": 4147007,
+   "biggestRiverKm2": 117952
+  },
+  {
+   "id": "p6",
+   "name": {
+    "en": "Nakhon Sawan Province",
+    "th": "จังหวัดนครสวรรค์"
+   },
+   "lon0": 100,
+   "lat1": 16.1,
+   "size": 0.5,
+   "cx0": 108,
+   "cy0": 216,
+   "cells": 90000,
+   "proneKm2": 1021,
+   "bytes": 4039444,
+   "biggestRiverKm2": 188914
+  },
+  {
+   "id": "p7",
+   "name": {
+    "en": "Prachin Buri Province",
+    "th": "จังหวัดปราจีนบุรี"
+   },
+   "lon0": 101.25,
+   "lat1": 14.1,
+   "size": 0.5,
+   "cx0": 158,
+   "cy0": 296,
+   "cells": 90000,
+   "proneKm2": 837,
+   "bytes": 4255440,
+   "biggestRiverKm2": 12737
+  },
+  {
+   "id": "p8",
+   "name": {
+    "en": "Nakhon Pathom Province",
+    "th": "จังหวัดนครปฐม"
+   },
+   "lon0": 100,
+   "lat1": 13.95,
+   "size": 0.5,
+   "cx0": 108,
+   "cy0": 302,
+   "cells": 90000,
+   "proneKm2": 726,
+   "bytes": 3848834,
+   "biggestRiverKm2": 620619
+  }
+ ],
+ "inflows": [
+  {
+   "lon": 100.162,
+   "lat": 20.538,
+   "q": 207
+  },
+  {
+   "lon": 100.138,
+   "lat": 20.512,
+   "q": 208
+  },
+  {
+   "lon": 100.112,
+   "lat": 20.238,
+   "q": 2436,
+   "mekong": true
+  },
+  {
+   "lon": 100.712,
+   "lat": 20.212,
+   "q": 112
+  },
+  {
+   "lon": 100.712,
+   "lat": 20.188,
+   "q": 113
+  },
+  {
+   "lon": 100.712,
+   "lat": 20.163,
+   "q": 228
+  },
+  {
+   "lon": 98.112,
+   "lat": 19.962,
+   "q": 241
+  },
+  {
+   "lon": 97.912,
+   "lat": 19.938,
+   "q": 518
+  },
+  {
+   "lon": 97.938,
+   "lat": 19.938,
+   "q": 258
+  },
+  {
+   "lon": 97.638,
+   "lat": 19.538,
+   "q": 2355
+  },
+  {
+   "lon": 97.612,
+   "lat": 19.488,
+   "q": 949
+  },
+  {
+   "lon": 97.587,
+   "lat": 19.413,
+   "q": 478
+  },
+  {
+   "lon": 97.337,
+   "lat": 18.712,
+   "q": 699
+  },
+  {
+   "lon": 103.587,
+   "lat": 18.587,
+   "q": 59
+  },
+  {
+   "lon": 104.188,
+   "lat": 18.387,
+   "q": 188
+  },
+  {
+   "lon": 102.912,
+   "lat": 18.188,
+   "q": 460
+  },
+  {
+   "lon": 102.837,
+   "lat": 18.163,
+   "q": 226
+  },
+  {
+   "lon": 102.612,
+   "lat": 18.137,
+   "q": 213
+  },
+  {
+   "lon": 102.787,
+   "lat": 18.137,
+   "q": 224
+  },
+  {
+   "lon": 101.412,
+   "lat": 17.938,
+   "q": 3800
+  },
+  {
+   "lon": 104.962,
+   "lat": 17.087,
+   "q": 82
+  },
+  {
+   "lon": 105.287,
+   "lat": 16.238,
+   "q": 79
+  },
+  {
+   "lon": 98.962,
+   "lat": 13.287,
+   "q": 91
+  }
+ ],
+ "settings": {
+  "rivers": "drainage from the elevation (priority-flood); rivers cut in from 50 m3/s (country) and 10 m3/s (patches) mean flow",
+  "meanFlow": "0.0139 m3/s per km2 upstream (~437 mm a year: Thailand's internal renewable water, AQUASTAT)",
+  "mekong": "GRDC 2969010 Chiang Saen: 189000 km2, mean 2711 m3/s",
+  "floodProne": "≤ 2 m above the river (≥ 50 m3/s) the land drains to",
+  "riverSize": "width 7.2 Q^0.5, depth 0.27 Q^0.39 (Andreadis et al. 2013)",
+  "modelArea": "Thailand (Natural Earth) plus ~22 km"
+ },
+ "sources": [
+  {
+   "name": "Copernicus DEM GLO-90 and GLO-30",
+   "by": "ESA / European Union, Copernicus programme; produced using Copernicus WorldDEM data (© DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018)",
+   "url": "https://registry.opendata.aws/copernicus-dem/"
+  },
+  {
+   "name": "Mekong mean flow at Chiang Saen (station 2969010)",
+   "by": "Global Runoff Data Centre (GRDC)",
+   "url": "https://www.compositerunoff.sr.unh.edu/html/Polygons/P2969010.html"
+  },
+  {
+   "name": "Renewable water resources of Thailand",
+   "by": "FAO AQUASTAT",
+   "url": "https://www.fao.org/aquastat/"
+  },
+  {
+   "name": "Natural Earth admin-0 countries (Thailand outline)",
+   "by": "Natural Earth (public domain)",
+   "url": "https://www.naturalearthdata.com/"
+  },
+  {
+   "name": "Patch names",
+   "by": "© OpenStreetMap contributors (Nominatim)",
+   "url": "https://nominatim.openstreetmap.org/"
+  }
+ ]
+}
