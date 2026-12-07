@@ -1,6 +1,7 @@
-Bangkok roads (OpenStreetMap 2026-12-06): 229736 pieces, about 50897 km of 30 m road pixels; roads.bin 3.3 MB
+Bangkok roads (OpenStreetMap 2026-12-06): 229748 pieces, about 50897 km of 30 m road pixels; roads.bin 3.3 MB
 road pixels at least 0.3 m above the model ground: 6%
-  motorway         43090 pixels, 18% raised, mean raise 1.05 m (cap 3 m)
+motorway pixels on a viaduct not tagged as a bridge (read over 4 m): 149
+  motorway         43102 pixels, 18% raised, mean raise 1.04 m (cap 3 m)
   trunk            21727 pixels, 44% raised, mean raise 1.11 m (cap 3 m)
   primary          73152 pixels, 45% raised, mean raise 1.07 m (cap 2 m)
   secondary        89453 pixels, 53% raised, mean raise 0.94 m (cap 1.5 m)
