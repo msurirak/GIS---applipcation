@@ -2,6 +2,7 @@ import type { Maps } from './map/maps.ts';
 import type { SimClient } from './sim/client.ts';
 import type { GridMeta } from './sim/scenario.ts';
 import type { RainPainter } from './map/paint.ts';
+import type { CountryClient } from './sim/country-client.ts';
 import { getLang } from './i18n.ts';
 import type { RunFileData, RunFileHeader } from './sim/runfile.ts';
 
@@ -14,6 +15,7 @@ export interface Ctx {
   /** show a saved or ready-made run on the map */
   open(header: RunFileHeader, data: RunFileData, savedKey?: string): void;
   base: string; // address of the site, for the data files
+  country: CountryClient; // the whole-Thailand model
 }
 
 export function districtName(meta: GridMeta, id: number) {

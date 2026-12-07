@@ -21,6 +21,8 @@ import type { RunFileData, RunFileHeader } from './sim/runfile.ts';
 import { districtName, fmt } from './ctx.ts';
 import { initPins, refreshPinsSoon, rerenderPins } from './ui/pins.ts';
 import { initDataPanel } from './ui/data-panel.ts';
+import { CountryClient } from './sim/country-client.ts';
+import { showCountryFrame } from './ui/country-panel.ts';
 
 // ---------------------------------------------------------------- theme + language (before anything renders)
 function applyTheme() {
@@ -46,7 +48,7 @@ applyStaticText();
 /** Real-event comparison: swipe over the simulation map, two maps side by side, or off. */
 function applyCompare(maps?: Maps) {
   // while choosing districts and painting rain the real event would only get in the way
-  const m = state.terrain ? state.terrainCompare : state.simple && state.simpleCfg.step < 3 ? 'off' : state.compare;
+  const m = state.country ? 'off' : state.terrain ? state.terrainCompare : state.simple && state.simpleCfg.step < 3 ? 'off' : state.compare;
   for (const k of ['swipe', 'side', 'off']) document.body.classList.toggle(`compare-${k}`, m === k);
   for (const b of document.querySelectorAll<HTMLButtonElement>('#compareSeg button')) b.setAttribute('aria-pressed', String(b.dataset.cmp === compareNow()));
   // the left map of the Split view, and the left of the Swipe line, show the real event or the height of the ground
@@ -82,6 +84,7 @@ document.body.classList.toggle('sidebar-open', state.sidebar);
 // the worker lives in assets/, so give it an absolute address for the data files
 const BASE = new URL(import.meta.env.BASE_URL, location.href).href;
 const client = new SimClient(BASE);
+const country = new CountryClient(BASE);
 
 async function boot() {
   const meta = await client.ready();
@@ -90,12 +93,12 @@ async function boot() {
   maps.attachFlood(client);
   const painter = new RainPainter(maps.sim, meta.coarse);
   let runCfg = { ...state.simpleCfg }; // the Simple-mode choices the latest run used
-  const ctx: Ctx = { meta, maps, client, painter, run, open, base: BASE };
+  const ctx: Ctx = { meta, maps, client, painter, run, open, base: BASE, country };
 
   /** Shows a saved or ready-made run (switches to Pro mode, where its results and comparison live). */
   function open(header: RunFileHeader, data: RunFileData, savedKey?: string) {
     hideInspector();
-    if (state.simple) setMode('pro');
+    if (state.simple || state.country) setMode('pro');
     setPlaying(false);
     resetFollow();
     state.frame = 0;
@@ -166,6 +169,7 @@ async function boot() {
 
   // map clicks depend on the current mode
   maps.onClick((hit) => {
+    if (state.country) return; // Thailand mode: clicks pick a fine area (country layer)
     const m = state.mapMode;
     if (m.kind === 'draw') return;
     if (m.kind === 'simpleDistricts') {
@@ -273,20 +277,50 @@ async function boot() {
 
   // ---------------------------------------------------------------- header controls
   // Simple / Pro / Engine switch
-  const modeNow = () => (state.terrain ? 'terrain' : state.simple ? 'simple' : state.engine ? 'engine' : 'pro');
+  const modeNow = () => (state.country ? 'thailand' : state.terrain ? 'terrain' : state.simple ? 'simple' : state.engine ? 'engine' : 'pro');
   const applyModeSeg = () => {
     for (const b of document.querySelectorAll<HTMLButtonElement>('#modeSeg button')) b.setAttribute('aria-pressed', String(b.dataset.mode === modeNow()));
     document.body.classList.toggle('engine', state.engine && !state.simple);
     document.body.classList.toggle('terrain', state.terrain);
+    document.body.classList.toggle('country', state.country);
+  };
+  // Thailand mode: the country model (its worker starts the first time the mode is opened)
+  const enterCountry = () => {
+    if (!state.country) return;
+    country.start();
+    maps.setCountry(true);
+    if (country.index) maps.country.showPatches(country.index.patches, state.countryCfg.patch, state.lang);
+    showCountryFrame(ctx);
+  };
+  country.on(() => {
+    if (!state.country) return;
+    if (country.index) maps.country.showPatches(country.index.patches, state.countryCfg.patch, state.lang);
+    if (country.status.phase === 'ready' && state.countryCfg.patch && !country.prepared) country.prepare(state.countryCfg.patch);
+    // follow the run as frames arrive
+    const r = country.run;
+    if (r && r.frames.length) showCountryFrame(ctx, r.frames.length - 1);
+    renderPanel();
+  });
+  maps.country.onPick = (id) => {
+    if (!state.country || !country.index) return;
+    state.countryCfg.patch = state.countryCfg.patch === id ? null : id;
+    remember('bfs.country', JSON.stringify(state.countryCfg));
+    country.prepare(state.countryCfg.patch);
+    maps.country.showPatches(country.index.patches, state.countryCfg.patch, state.lang);
+    renderPanel();
   };
   applyModeSeg();
-  function setMode(mode: 'simple' | 'pro' | 'engine' | 'terrain') {
+  function setMode(mode: 'simple' | 'pro' | 'engine' | 'terrain' | 'thailand') {
     if (mode === modeNow()) return;
     const wasSimple = state.simple;
     state.simple = mode === 'simple';
     state.engine = mode === 'engine';
     state.terrain = mode === 'terrain';
+    const wasCountry = state.country;
+    state.country = mode === 'thailand';
     remember('bfs.mode', mode);
+    if (state.country && !wasCountry) maps.zoomTo('thailand');
+    if (!state.country) maps.setCountry(false);
     // a Simple-mode run is set up differently; switching between Pro and Engine keeps the run going
     if (client.status.running && wasSimple !== state.simple) client.cancel();
     if (state.engine) { if (state.overlay === 'depth') state.overlay = 'ground'; state.tab = 'engine'; }
@@ -299,9 +333,10 @@ async function boot() {
     applySimpleStep();
     renderTabs(); renderPanel(); renderSelection(); maps.setLayers(); buildTimeline(); renderLegend(); drawFlood();
     maps.renderLevelBoxes(client.result);
+    enterCountry();
     if (innerWidth <= 900) { state.sidebar = true; document.body.classList.add('sidebar-open'); }
   }
-  for (const b of document.querySelectorAll<HTMLButtonElement>('#modeSeg button')) b.addEventListener('click', () => setMode(b.dataset.mode as 'simple' | 'pro' | 'engine' | 'terrain'));
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#modeSeg button')) b.addEventListener('click', () => setMode(b.dataset.mode as 'simple' | 'pro' | 'engine' | 'terrain' | 'thailand'));
   maps.terrain.onDrawn = () => { if (maps.leftTerrain) { renderTerrainLegend(); if (state.terrain) updateTerrainStats(); } };
   maps.swipeTerrain.onDrawn = () => { if (maps.terrainShown) renderTerrainLegend(); };
   for (const b of document.querySelectorAll<HTMLButtonElement>('.left-pick button')) b.addEventListener('click', () => {
@@ -328,6 +363,7 @@ async function boot() {
   };
   addEventListener('resize', () => { if (compareNow() === 'swipe') maps.onSwipeMove?.(maps.swipePosition); });
   applyCompare(maps);
+  if (state.country) { maps.zoomTo('thailand'); enterCountry(); }
   // Terrain mode keeps its own Split/Swipe/Off choice
   const chooseCompare = (m: 'swipe' | 'side' | 'off') => {
     if (state.terrain) { state.terrainCompare = m; remember('bfs.tcompare', m); } else { state.compare = m; remember('bfs.compare2', m); }

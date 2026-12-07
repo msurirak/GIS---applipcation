@@ -1,4 +1,5 @@
 // The two map views (real event on the left, simulation on the right) and everything drawn on them.
+import { CountryLayer } from './country-layer.ts';
 import esriConfig from '@arcgis/core/config.js';
 import ArcMap from '@arcgis/core/Map.js';
 import MapView from '@arcgis/core/views/MapView.js';
@@ -154,6 +155,7 @@ export class Maps {
       layers: [L.flood2011, this.swipeSeverity, this.flood, L.districtsFill, L.canals, L.districts, L.levelBox, this.swipeRoads, L.zones, L.selection, L.subdistrict, L.risk, L.links, L.route, L.infra, L.sketch],
     });
     this.sim = new MapView({ container: simEl, map: simMap, ...common() });
+    this.country = new CountryLayer(this.sim);
     this.extra = new ExtraLayers(this.sim, this.meta, {
       districtPolys: this.districtPolys,
       districtAt: (lon, lat) => this.districtAt(lon, lat),
@@ -561,6 +563,15 @@ export class Maps {
   /** Real event on the left of a draggable divider, simulated water on the right, on one map. */
   /** Terrain mode with the view set to Off: the one map shows the height of the ground only. */
   private terrainOnly = false;
+  /** Thailand mode: the country model's water instead of Bangkok's */
+  country!: CountryLayer;
+  private countryOn = false;
+  setCountry(on: boolean) {
+    if (on === this.countryOn) return;
+    this.countryOn = on;
+    this.country.setOn(on);
+    if (!this.swipe && !this.terrainOnly) { this.flood.visible = !on; (this.layers.districtsFill as GraphicsLayer).visible = !on; }
+  }
   setTerrainOnly(on: boolean) {
     this.terrainOnly = on;
     if (on) this.swipeTerrain.setOn(true);

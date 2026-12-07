@@ -3,3 +3,4 @@ dist/
 .env
 *.log
 public/thailand/
+data/th/

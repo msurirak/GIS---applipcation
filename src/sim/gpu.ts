@@ -53,8 +53,9 @@ struct Dims { nx: u32, ny: u32, n: u32, M: u32, L: u32, dx: f32, dy: f32, nd: u3
 // last cause check, segment index
 struct Cell { V: f32, eta: f32, lo: f32, hi: f32, e: f32, s: f32, maxV: f32, cumRain: f32, cumQ: f32, rain: f32, prev: f32, seg: u32 };
 // per cell, fixed: soil retention, drain intake, district, river/sea, usable share, lowest ground,
-// overflow district, near a river wall, land pixels, reference height, volume per metre once all wet
-struct Stat { soilS: f32, inlet: f32, district: u32, fixed: u32, sig: f32, zLow: f32, spill: u32, nearRiver: u32, sN: u32, zRef: f32, top: f32, pad: f32 };
+// overflow district, near a river wall, land pixels, reference height, volume per metre once all wet,
+// water flowing in (m/s)
+struct Stat { soilS: f32, inlet: f32, district: u32, fixed: u32, sig: f32, zLow: f32, spill: u32, nearRiver: u32, sN: u32, zRef: f32, top: f32, src: f32 };
 // per cell, summed over a batch (m, except outV in m3)
 struct Acc { inflow: f32, rain: f32, soak: f32, drain: f32, river: f32, outV: f32, bnd: f32, pad: f32 };
 @group(0) @binding(0) var<uniform> dims: Dims;
@@ -238,6 +239,8 @@ const CONTINUITY = COMMON + GL_RO + CELLS_RW + TABLE_FNS + /* wgsl */ `
   let st = stat[i];
   if (st.fixed != 0u) { acc[i].river = acc[i].river + div; return; }
   var v = cells[i].V + div;
+  // rivers flowing in from beyond the map (counted with the water coming in over the edge)
+  if (st.src > 0.0) { v = v + st.src * dt; acc[i].bnd = acc[i].bnd + st.src * dt; }
   // rain on this cell now
   let nz = u32(gl[O_nz]);
   var r = 0.0;
@@ -605,6 +608,7 @@ export class GpuFloodEngine extends FloodEngine {
       const o = i * 12;
       sf[o] = this.soilS[i]; sf[o + 1] = this.inletBase[i]; su[o + 2] = g.district[i]; su[o + 3] = this.fixed[i]; sf[o + 4] = g.sig[i]; sf[o + 5] = g.zLow[i];
       su[o + 6] = spillOf[i]; su[o + 7] = this.nearRiverOverflow(i) ? 1 : 0; su[o + 8] = g.sN[i]; sf[o + 9] = g.zRef[i]; sf[o + 10] = g.top[i];
+      sf[o + 11] = this.fixed[i] ? 0 : (c.sources?.[i] ?? 0);
     }
     this.statBuf = buf(sf, STORAGE, 'cell constants');
     const { tab, sills } = levelOnGpu(device, g);

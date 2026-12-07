@@ -1,6 +1,13 @@
 import type { Lang } from './i18n.ts';
 import { defaultScenario, type Scenario } from './sim/presets.ts';
 
+/** Thailand mode's settings */
+export interface CountryCfg { rain: 'live' | 50 | 100 | 200; ground: 'dry' | 'normal' | 'wet'; days: 1 | 2 | 3; patch: string | null }
+function readCountryCfg(): CountryCfg {
+  const d: CountryCfg = { rain: 'live', ground: 'normal', days: 2, patch: null };
+  try { return { ...d, ...JSON.parse(localStorage.getItem('bfs.country') || '{}') }; } catch { return d; }
+}
+
 export type Tab = 'rain' | 'drain' | 'area' | 'results' | 'compare' | 'engine' | 'data';
 export type Overlay = 'depth' | 'max' | 'start' | 'duration' | 'cause' | 'district' | 'ground';
 export type MapMode =
@@ -35,6 +42,8 @@ export interface AppState {
   simple: boolean; // Simple mode (step by step, paint the rain) or Pro mode (all settings)
   engine: boolean; // Engine view: Pro mode plus the height map and what the solver is doing
   terrain: boolean; // Terrain mode: the ground of all of Thailand coloured by height
+  country: boolean; // Thailand mode: the flood model of the whole country
+  countryCfg: CountryCfg;
   simpleCfg: SimpleCfg;
   theme: 'light' | 'dark';
   compare: 'swipe' | 'side' | 'off';
@@ -65,9 +74,11 @@ const prefersDark = typeof matchMedia !== 'undefined' && matchMedia('(prefers-co
 
 export const state: AppState = {
   lang: (read('bfs.lang') as Lang) || 'en',
-  simple: !['pro', 'engine', 'terrain'].includes(read('bfs.mode') || ''),
+  simple: !['pro', 'engine', 'terrain', 'thailand'].includes(read('bfs.mode') || ''),
   engine: read('bfs.mode') === 'engine',
   terrain: read('bfs.mode') === 'terrain',
+  country: read('bfs.mode') === 'thailand',
+  countryCfg: readCountryCfg(),
   simpleCfg: { step: 1, districts: [], factor: 2, sub: 1, durationH: 2, profile: 'steady', drains: 'normal', pumps: 'ok', river: 'normal' },
   theme: (read('bfs.theme') as 'light' | 'dark') || (prefersDark ? 'dark' : 'light'),
   compare: (['swipe', 'side', 'off'].includes(read('bfs.compare2') || '') ? read('bfs.compare2') : 'swipe') as 'swipe' | 'side' | 'off',
@@ -101,4 +112,4 @@ export function emit(...topics: Topic[]) {
 }
 
 /** The Split/Swipe/Off choice of the current mode (Terrain mode keeps its own). */
-export const compareNow = () => (state.terrain ? state.terrainCompare : state.compare);
+export const compareNow = () => (state.country ? 'off' : state.terrain ? state.terrainCompare : state.compare);

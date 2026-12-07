@@ -29,7 +29,7 @@ export type WorkerOut =
 /** Messages for the render worker. */
 export type RenderFeed =
   | { type: 'terrain'; nx: number; ny: number; lon0: number; lat1: number; cell: number; z: Int16Array; w: Uint8Array; d: Uint8Array }
-  | { type: 'start'; id: number; levels: { info: LevelInfo; sEta: Float32Array; sN: Uint8Array }[]; crest: number; focus: number[]; frames: number }
+  | { type: 'start'; id: number; levels: { info: LevelInfo; sEta: Float32Array; sN: Uint8Array | Uint16Array }[]; crest: number; focus: number[]; frames: number }
   | { type: 'frame'; id: number; index: number; levels: Int16Array[] }
   | { type: 'done'; id: number; results: LevelResult[] };
 
@@ -57,7 +57,7 @@ async function init() {
   gpu = await floodGpu();
   const F = m.fine;
   // the renderer gets its own copy of the terrain
-  feed({ type: 'terrain', nx: F.nx, ny: F.ny, lon0: F.lon0, lat1: F.lat1, cell: F.cell, z: fine.z.slice(), w: fine.w.slice(), d: fine.d.slice() });
+  feed({ type: 'terrain', nx: F.nx, ny: F.ny, lon0: F.lon0, lat1: F.lat1, cell: F.cell, z: (fine.z as Int16Array).slice(), w: fine.w.slice(), d: fine.d.slice() });
   post({ type: 'ready', meta: m, engine: gpu ? 'gpu' : 'cpu' });
   // build the city's fine cells (storage tables, face sills) ahead and put them on the graphics card,
   // so the first run starts at once
