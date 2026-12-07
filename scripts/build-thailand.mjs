@@ -12,7 +12,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { fromFile } from 'geotiff';
 import { buildLevel, NO_DATA } from '../src/sim/level.ts';
 import { W_SEA } from '../src/sim/terrain.ts';
 import { rasterizeRings } from '../src/sim/engine.ts';
@@ -33,6 +32,8 @@ const FX = Math.round((B.lon1 - B.lon0) / C90), FY = Math.round((B.lat1 - B.lat0
 const CF = 30, CX = FX / CF, CY = FY / CF; // country cells (0.025°)
 const CELL = CF * C90;
 const LATM = (B.lat0 + B.lat1) / 2;
+const MX0 = 111320 * C90; // metres per 90 m pixel east-west at the equator (times cos(latitude) per row)
+const MX0_TEST = MX0;
 const MY = 111320 * C90, MX = MY * Math.cos((LATM * Math.PI) / 180); // metres per 90 m pixel
 const PATCH = 20; // country cells per patch side (0.5°)
 const PATCH_F = 6; // 30 m pixels per patch cell (180 m)
@@ -84,6 +85,7 @@ async function mosaic(res, g) {
       if (!list.has(name)) continue;
       const file = path.join(CACHE, `${name}.tif`);
       if (!(await download(`${bucket(res)}/${name}/${name}.tif`, file))) continue;
+      const { fromFile } = await import('geotiff');
       const img = await (await fromFile(file)).getImage();
       const [w, s, e, n] = img.getBoundingBox();
       const W = img.getWidth(), H = img.getHeight();
@@ -216,12 +218,30 @@ function png(file, w, h, rgb) {
   fs.writeFileSync(file, Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]));
 }
 
+// quick check of the drainage steps on a made-up valley: TH_SELFTEST=1 node scripts/build-thailand.mjs
+if (process.env.TH_SELFTEST) {
+  const nx = 200, ny = 150, z = new Float32Array(nx * ny);
+  for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) z[y * nx + x] = 2 + Math.abs(x - 100) * 0.05 + y * 0.02 + ((x * 7 + y * 13) % 5) * 0.03 - (x === 60 && y === 40 ? 3 : 0);
+  for (let x = 0; x < nx; x++) z[x] = -1; // sea along the top
+  const sea = seaMask(z, nx, ny), d = drainage(z, sea, nx, ny);
+  const acc = upstream(d, nx, ny, 14, C90, MX0_TEST, MY);
+  let land = 0, area = 0, toSea = 0;
+  for (let p = 0; p < nx * ny; p++) if (!sea[p]) { land++; area += acc[p] && 0; }
+  for (let p = 0; p < nx * ny; p++) { const dd = d.dir[p]; if (!sea[p] && dd >= 1 && dd <= 8 && sea[p + d.OFF[dd - 1]]) toSea += acc[p]; if (!sea[p] && dd === 10) toSea += acc[p]; }
+  const total = (() => { let s = 0; for (let y = 1; y < ny; y++) s += (MX0_TEST * Math.cos(((14 - (y + 0.5) * C90) * Math.PI) / 180) * MY) / 1e6 * nx; return s; })();
+  const before = Float32Array.from(z);
+  let mono = 0, cut = 0;
+  cutChannels(z, sea, d, acc, nx, ny, 20, MX, (p) => { cut++; });
+  for (let p = 0; p < nx * ny; p++) { const dd = d.dir[p]; if (acc[p] >= 20 && dd >= 1 && dd <= 8 && !sea[p + d.OFF[dd - 1]] && d.fz[p + d.OFF[dd - 1]] > d.fz[p]) mono++; }
+  console.log({ land, ordered: d.count, drainedToSeaOrEdgeKm2: Math.round(toSea), landKm2: Math.round(total), channelPixels: cut, risingDownstream: mono, pitFilled: before[40 * nx + 60] < d.fz[40 * nx + 60] / 10 });
+  process.exit(0);
+}
+
 // ---------------------------------------------------------------- 1. country ground, sea, drainage, rivers
 const G90 = { lon0: B.lon0, lat1: B.lat1, nx: FX, ny: FY, cell: C90 };
 const z90 = await mosaic(90, G90);
 log(`90 m ground: ${FX} x ${FY}`);
 const sea90 = seaMask(z90, FX, FY);
-const MX0 = MY; // metres per 90 m pixel east-west at the equator (times cos(latitude) per row)
 const d90 = drainage(z90, sea90, FX, FY);
 log(`drainage: ${d90.count} pixels ordered`);
 let acc90 = upstream(d90, FX, FY, B.lat1, C90, MX0, MY);
@@ -363,7 +383,7 @@ log(`patches: ${patches.map((p) => `${p.cx},${p.cy} ${p.proneKm2} km2`).join('; 
     rgb.set(c, o);
   }
   for (const pt of patches) for (let k = 0; k < PATCH * CF / s; k++) for (const [xx, yy] of [[pt.cx * CF / s + k, pt.cy * CF / s], [pt.cx * CF / s + k, (pt.cy + PATCH) * CF / s - 1], [pt.cx * CF / s, pt.cy * CF / s + k], [(pt.cx + PATCH) * CF / s - 1, pt.cy * CF / s + k]]) if (xx < w && yy < h) rgb.set([255, 255, 0], (yy * w + xx) * 3);
-  png(path.join(CACHE, 'preview-country.png'), w, h, rgb);
+  png(path.join(OUT, 'preview-country.png'), w, h, rgb);
 }
 
 // names (OpenStreetMap Nominatim, province level)
