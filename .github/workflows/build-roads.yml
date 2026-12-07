@@ -37,6 +37,18 @@ jobs:
         with:
           path: data/roads-dem
           key: roads-elevation-v1
+      # the OpenStreetMap extract is kept for a week, so repeated builds do not download it again
+      - id: week
+        run: echo "w=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: data/osm/thailand-latest.osm.pbf
+          key: osm-thailand-${{ steps.week.outputs.w }}
+      - name: Download the OpenStreetMap extract (Geofabrik)
+        run: |
+          mkdir -p data/osm
+          [ -s data/osm/thailand-latest.osm.pbf ] || curl -fL --retry 6 --retry-delay 20 --retry-all-errors -A "bangkok-flood-simulator data build (github.com/msurirak/GIS---applipcation)" -o data/osm/thailand-latest.osm.pbf https://download.geofabrik.de/asia/thailand-latest.osm.pbf
+          ls -la data/osm
       - name: Build the roads
         env:
           TH_CACHE: data/roads-dem
