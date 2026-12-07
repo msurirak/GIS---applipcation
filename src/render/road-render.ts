@@ -133,22 +133,23 @@ export function roadStats(run: RenderRun, idx: RoadIndex, frame: number | 'max',
   if (!fields.some(Boolean)) return null;
   const F = run.fine, f = idx.f;
   const km = ROAD_STATUS.map(() => 0), mainKm = ROAD_STATUS.map(() => 0);
-  const per = new Map<number, { deepest: number; km15: number; km30: number; at: number; cls: number }>();
+  const per = new Map<number, { id: number; deepest: number; km15: number; km30: number; at: number; cls: number }>();
   for (let k = 0; k < f.pix.length; k++) {
     const d = depthOn(run, idx, fields, k), st = roadStatus(d), L = idx.len[k] / 1000, cls = idx.cls(k);
     km[st] += L;
     if (cls <= 3) mainKm[st] += L;
     if (st < 2) continue;
-    const id = f.wayRoad[idx.way[k]];
-    let r = per.get(id);
-    if (!r) { r = { deepest: 0, km15: 0, km30: 0, at: k, cls }; per.set(id, r); }
+    // a named road is one entry; streets without a name are listed piece by piece
+    const w = idx.way[k], id = f.wayRoad[w], key = f.roadNamed[id] ? id : -(w + 1);
+    let r = per.get(key);
+    if (!r) { r = { id, deepest: 0, km15: 0, km30: 0, at: k, cls }; per.set(key, r); }
     r.km15 += L;
     if (st >= 3) r.km30 += L;
     if (d > r.deepest) { r.deepest = d; r.at = k; }
   }
   // main roads first, then by how much of them is cut off
-  const roads = [...per.entries()]
-    .map(([id, r]) => { const p = f.pix[r.at]; return { id, deepest: Math.round(r.deepest * 100), km15: r.km15, km30: r.km30, cls: r.cls, lon: F.lon0 + ((p % F.nx) + 0.5) * F.cell, lat: F.lat1 - (((p / F.nx) | 0) + 0.5) * F.cell }; })
+  const roads = [...per.values()]
+    .map((r) => { const p = f.pix[r.at]; return { id: r.id, deepest: Math.round(r.deepest * 100), km15: r.km15, km30: r.km30, cls: r.cls, lon: F.lon0 + ((p % F.nx) + 0.5) * F.cell, lat: F.lat1 - (((p / F.nx) | 0) + 0.5) * F.cell }; })
     .sort((a, b) => (b.km30 > 0.2 ? 1 : 0) - (a.km30 > 0.2 ? 1 : 0) || Math.min(a.cls, 4) - Math.min(b.cls, 4) || b.km30 - a.km30 || b.km15 - a.km15)
     .slice(0, top);
   return { km, mainKm, roads };

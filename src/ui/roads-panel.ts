@@ -78,8 +78,8 @@ export function roadsSection(rerender: () => void): HTMLElement | null {
   return h('section', { class: 'sec' }, h('h3', null, Lx('Roads', 'ถนน')),
     seg, box,
     h('p', { class: 'note', style: 'margin-top:8px' }, Lx(
-      `Depth on the road surface, ${used ? 'with raised roads holding water' : 'on bare ground (raised roads were off)'}. Roads: OpenStreetMap ${meta.osmDate || ''}; road height: Copernicus 30 m elevation. Limits for people and cars: US National Weather Service. Bridges are taken as dry; underpasses can be deeper than shown.`,
-      `ความลึกบนผิวถนน ${used ? 'โดยถนนที่ยกสูงกั้นน้ำ' : 'บนพื้นดินเปล่า (ปิดถนนยกสูง)'} ถนน: OpenStreetMap ${meta.osmDate || ''} ความสูงถนน: ข้อมูลความสูง Copernicus 30 ม. เกณฑ์สำหรับคนเดินและรถ: กรมอุตุนิยมวิทยาสหรัฐฯ (NWS) สะพานถือว่าแห้ง ทางลอดอาจลึกกว่าที่แสดง`)));
+      `Depth on the road surface, ${used ? 'with raised roads holding water' : 'on bare ground (raised roads were off)'}. Roads © OpenStreetMap contributors (${meta.osmDate || ''}); road height: Copernicus 30 m elevation. Limits for people and cars: US National Weather Service. Bridges are taken as dry; underpasses can be deeper than shown.`,
+      `ความลึกบนผิวถนน ${used ? 'โดยถนนที่ยกสูงกั้นน้ำ' : 'บนพื้นดินเปล่า (ปิดถนนยกสูง)'} ถนน © ผู้ร่วมพัฒนา OpenStreetMap (${meta.osmDate || ''}) ความสูงถนน: ข้อมูลความสูง Copernicus 30 ม. เกณฑ์สำหรับคนเดินและรถ: กรมอุตุนิยมวิทยาสหรัฐฯ (NWS) สะพานถือว่าแห้ง ทางลอดอาจลึกกว่าที่แสดง`)));
 }
 
 /** The road setting of the scenario (Drainage tab). */
