@@ -7,7 +7,7 @@ import { type Ctx, fmt, fmtDepth } from '../ctx.ts';
 import { sec, renderPanel } from './panels.ts';
 import { loadRain24h } from '../data/live.ts';
 import { DEPTH_STOPS } from '../map/country-layer.ts';
-import type { CountryScenario } from '../sim/country.ts';
+import { patchLabel, type CountryPatchInfo, type CountryScenario } from '../sim/country.ts';
 
 const L = (en: string, th: string) => pick({ en, th });
 
@@ -22,7 +22,8 @@ function seg<T extends string | number>(options: { v: T; label: string }[], valu
   return h('div', { class: 'seg full' }, ...options.map((o) => h('button', { type: 'button', 'aria-pressed': String(o.v === value), onclick: () => onPick(o.v) }, o.label)));
 }
 const field = (label: string, ...body: (Node | null)[]) => h('div', { class: 'field' }, h('div', { class: 'lbl' }, label), ...body);
-const patchName = (p: { id: string; name: { en: string | null; th: string | null } }) => (state.lang === 'th' ? p.name.th : p.name.en) || p.name.en || p.id;
+let allPatches: CountryPatchInfo[] = [];
+const patchName = (p: CountryPatchInfo) => patchLabel(p, allPatches, state.lang);
 const timeLabel = (t: number) => {
   const d = Math.floor(t / 86400) + 1, hh = Math.floor((t % 86400) / 3600), mm = Math.floor((t % 3600) / 60);
   return L(`Day ${d} · ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`, `วันที่ ${d} · ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} น.`);
@@ -62,6 +63,7 @@ async function scenarioFor(ctx: Ctx): Promise<CountryScenario | null> {
 export function countryPanel(ctx: Ctx): HTMLElement {
   lastCtx = ctx;
   const cc = ctx.country, st = cc.status, idx = cc.index, c = state.countryCfg;
+  allPatches = idx?.patches ?? [];
   const frag = h('div', null);
   if (st.phase === 'off' || st.phase === 'loading') {
     frag.append(sec(L('Whole Thailand', 'ทั้งประเทศไทย'), h('p', { class: 'note' }, L('Loading the country model (about 6 MB, once)…', 'กำลังโหลดแบบจำลองทั้งประเทศ (ประมาณ 6 MB ครั้งเดียว)…'))));
