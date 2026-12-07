@@ -21,6 +21,7 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 const OUT = path.join(ROOT, 'public', 'sim', 'th');
 const CACHE = path.resolve(process.env.TH_CACHE || path.join(ROOT, 'data', 'th'));
 fs.mkdirSync(OUT, { recursive: true });
+if (!process.env.TH_SELFTEST) for (const f of fs.readdirSync(OUT)) if (/^patch-.*\.bin$|^preview/.test(f)) fs.rmSync(path.join(OUT, f));
 fs.mkdirSync(CACHE, { recursive: true });
 const t0 = Date.now();
 const log = (...a) => console.log(`[${((Date.now() - t0) / 1000).toFixed(0)} s]`, ...a);
@@ -44,7 +45,9 @@ const MIN_Q_COUNTRY = 50, MIN_Q_PATCH = 10, MIN_Q_HAND = 50; // m3/s mean flow o
 const HAND_M = 2; // flood-prone: at most 2 m above the large river the land drains to
 // the Mekong brings water from China, Myanmar and Laos: GRDC station 2969010 Chiang Saen, 189,000 km2, mean 2,711 m3/s
 const MEKONG = { lat: 20.27, lon: 100.08, km2: 189000, q: 2711 };
-const N_PATCH = 8, MIN_PATCH_KM2 = 300;
+const N_TOP = 6, MIN_PATCH_KM2 = 300;
+// regions, only to spread the fine areas over the country (rough boxes)
+const region = (lon, lat) => (lat < 11.8 ? 'south' : lon >= 101.6 && lat >= 14 ? 'northeast' : lat >= 17.5 ? 'north' : lon >= 100.9 && lat < 14 ? 'east' : 'central');
 // river size from mean flow (Andreadis, Schumann & Pavelsky 2013): width 7.2 Q^0.5, depth 0.27 Q^0.39
 const width = (q) => 7.2 * Math.sqrt(q), depth = (q) => 0.27 * Math.pow(q, 0.39);
 
@@ -185,13 +188,35 @@ function upstream(d, nx, ny, lat1, cell, mx0, my, extra = null) {
   return acc;
 }
 
-/** Cuts the rivers (upstream area ≥ minKm2) into the ground (z, m; changed in place): water surface = the
- *  filled drainage height (never rising downstream), bed one river depth below, width from the mean flow.
- *  onChannel(p, ws) is called for every channel pixel. */
-function cutChannels(z, sea, d, acc, nx, ny, minKm2, mx, onChannel) {
-  const chan = new Uint8Array(nx * ny);
+/** Pixels that carry a river: upstream area ≥ minKm2, and either a big river (≥ 50,000 km2) or ground at
+ *  least 0.3 m below the median of the 7 x 7 pixels around it - a channel the elevation shows - so the
+ *  straight paths the drainage step draws across flat fields are not cut in as rivers. */
+function riverLines(z, sea, acc, nx, ny, minKm2) {
+  const line = new Uint8Array(nx * ny), win = new Float32Array(49);
   for (let p = 0; p < nx * ny; p++) {
     if (acc[p] < minKm2 || sea[p]) continue;
+    if (acc[p] >= 50000) { line[p] = 1; continue; }
+    const x = p % nx, y = (p / nx) | 0;
+    let k = 0;
+    for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+      const xx = x + dx, yy = y + dy;
+      if (xx < 0 || yy < 0 || xx >= nx || yy >= ny) continue;
+      const r = yy * nx + xx;
+      if (!sea[r]) win[k++] = z[r];
+    }
+    const m = win.subarray(0, k).sort()[k >> 1];
+    if (z[p] <= m - 0.3) line[p] = 1;
+  }
+  return line;
+}
+
+/** Cuts the river lines into the ground (z, m; changed in place): water surface = the filled drainage
+ *  height (never rising downstream), bed one river depth below, width from the mean flow.
+ *  onChannel(p, ws) is called for every channel pixel. */
+function cutChannels(z, sea, d, acc, nx, ny, line, mx, onChannel) {
+  const chan = new Uint8Array(nx * ny);
+  for (let p = 0; p < nx * ny; p++) {
+    if (!line[p]) continue;
     const q = Q_SPEC * acc[p], ws = d.fz[p] / 10, bed = ws - depth(q);
     const rad = Math.max(0, Math.floor((width(q) / mx - 1) / 2));
     const x = p % nx, y = (p / nx) | 0;
@@ -231,7 +256,7 @@ if (process.env.TH_SELFTEST) {
   const total = (() => { let s = 0; for (let y = 1; y < ny; y++) s += (MX0_TEST * Math.cos(((14 - (y + 0.5) * C90) * Math.PI) / 180) * MY) / 1e6 * nx; return s; })();
   const before = Float32Array.from(z);
   let mono = 0, cut = 0;
-  cutChannels(z, sea, d, acc, nx, ny, 20, MX, (p) => { cut++; });
+  cutChannels(z, sea, d, acc, nx, ny, riverLines(z, sea, acc, nx, ny, 20), MX, () => { cut++; });
   for (let p = 0; p < nx * ny; p++) { const dd = d.dir[p]; if (acc[p] >= 20 && dd >= 1 && dd <= 8 && !sea[p + d.OFF[dd - 1]] && d.fz[p + d.OFF[dd - 1]] > d.fz[p]) mono++; }
   console.log({ land, ordered: d.count, drainedToSeaOrEdgeKm2: Math.round(toSea), landKm2: Math.round(total), channelPixels: cut, risingDownstream: mono, pitFilled: before[40 * nx + 60] < d.fz[40 * nx + 60] / 10 });
   process.exit(0);
@@ -278,7 +303,11 @@ const prone = new Float32Array(CX * CY);
 
 // rivers cut into the 90 m ground; lowest river surface per country cell (for the start)
 const minWs = new Float32Array(CX * CY).fill(Infinity);
-const chan90 = cutChannels(z90, sea90, d90, acc90, FX, FY, A_COUNTRY, MX, (p, ws) => {
+const line90 = riverLines(z90, sea90, acc90, FX, FY, A_PATCH);
+const lineCountry = new Uint8Array(FX * FY);
+for (let p = 0; p < FX * FY; p++) if (line90[p] && acc90[p] >= A_COUNTRY) lineCountry[p] = 1;
+log(`river lines: ${line90.reduce((a, b) => a + b, 0)} pixels from ${MIN_Q_PATCH} m3/s, ${lineCountry.reduce((a, b) => a + b, 0)} from ${MIN_Q_COUNTRY} m3/s`);
+const chan90 = cutChannels(z90, sea90, d90, acc90, FX, FY, lineCountry, MX, (p, ws) => {
   const i = Math.floor(((p / FX) | 0) / CF) * CX + Math.floor((p % FX) / CF);
   if (ws < minWs[i]) minWs[i] = ws;
 });
@@ -352,38 +381,48 @@ const sat = new Float64Array((CX + 1) * (CY + 1));
 for (let y = 0; y < CY; y++) for (let x = 0; x < CX; x++) sat[(y + 1) * (CX + 1) + x + 1] = (country.fixed[y * CX + x] ? 0 : prone[y * CX + x]) + sat[y * (CX + 1) + x + 1] + sat[(y + 1) * (CX + 1) + x] - sat[y * (CX + 1) + x];
 const winSum = (x, y) => sat[(y + PATCH) * (CX + 1) + x + PATCH] - sat[y * (CX + 1) + x + PATCH] - sat[(y + PATCH) * (CX + 1) + x] + sat[y * (CX + 1) + x];
 const taken = new Uint8Array(n), patches = [];
-while (patches.length < N_PATCH) {
+function bestWindow(inRegion) {
   let best = null;
   for (let y = 0; y + PATCH <= CY; y += 2) for (let x = 0; x + PATCH <= CX; x += 2) {
     const clon = B.lon0 + (x + PATCH / 2) * CELL, clat = B.lat1 - (y + PATCH / 2) * CELL;
     if (clon > bkk.lon0 && clon < bkk.lon1 && clat > bkk.lat0 && clat < bkk.lat1) continue;
+    if (!inTha[(y + PATCH / 2) * CX + x + PATCH / 2]) continue;
+    if (inRegion && region(clon, clat) !== inRegion) continue;
     let clash = false;
     for (let yy = y; yy < y + PATCH && !clash; yy++) for (let xx = x; xx < x + PATCH; xx++) if (taken[yy * CX + xx]) { clash = true; break; }
     if (clash) continue;
     const sum = winSum(x, y);
     if (!best || sum > best.s) best = { x, y, s: sum };
   }
-  if (!best || best.s < MIN_PATCH_KM2) break;
+  if (!best || best.s < MIN_PATCH_KM2) return false;
   for (let yy = best.y; yy < best.y + PATCH; yy++) for (let xx = best.x; xx < best.x + PATCH; xx++) taken[yy * CX + xx] = 1;
-  patches.push({ cx: best.x, cy: best.y, proneKm2: Math.round(best.s) });
+  const clon = B.lon0 + (best.x + PATCH / 2) * CELL, clat = B.lat1 - (best.y + PATCH / 2) * CELL;
+  patches.push({ cx: best.x, cy: best.y, proneKm2: Math.round(best.s), region: region(clon, clat) });
+  return true;
 }
+while (patches.length < N_TOP && bestWindow(null));
+for (const r of ['north', 'northeast', 'east', 'south', 'central']) if (!patches.some((p) => p.region === r)) bestWindow(r);
 log(`patches: ${patches.map((p) => `${p.cx},${p.cy} ${p.proneKm2} km2`).join('; ')}`);
 
-// preview: ground shade, model area, flood-prone land, rivers, patches
+// preview (docs/thailand-model.png): ground shade, model area, flood-prone land, rivers, fine areas
 {
-  const s = 4, w = Math.floor(FX / s), h = Math.floor(FY / s), rgb = new Uint8Array(w * h * 3);
+  const s = 8, w = Math.floor(FX / s), h = Math.floor(FY / s), rgb = new Uint8Array(w * h * 3);
+  const riv = new Uint8Array(w * h);
+  for (let p = 0; p < FX * FY; p++) if (chan90[p]) { const x = Math.floor((p % FX) / s), y = Math.floor(((p / FX) | 0) / s); if (x < w && y < h) riv[y * w + x] = 1; }
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const p = y * s * FX + x * s, o = (y * w + x) * 3, i = Math.floor((y * s) / CF) * CX + Math.floor((x * s) / CF);
     if (sea90[p]) { rgb.set([170, 200, 230], o); continue; }
-    if (chan90[p]) { rgb.set([20, 60, 200], o); continue; }
+    if (riv[y * w + x]) { rgb.set([20, 60, 200], o); continue; }
     const v = Math.max(0, Math.min(1, Math.log1p(Math.max(0, z90[p] / 100)) / Math.log1p(1500)));
     let c = [Math.round(120 + 120 * v), Math.round(170 + 60 * v), Math.round(110 + 120 * v)];
     if (!active[i]) c = c.map((u) => Math.round(u * 0.55));
     if (proneShare[i] > 40) c = [Math.round(c[0] * 0.5 + 255 * 0.5 * (proneShare[i] / 255)), Math.round(c[1] * 0.6), Math.round(c[2] * 0.6)];
     rgb.set(c, o);
   }
-  for (const pt of patches) for (let k = 0; k < PATCH * CF / s; k++) for (const [xx, yy] of [[pt.cx * CF / s + k, pt.cy * CF / s], [pt.cx * CF / s + k, (pt.cy + PATCH) * CF / s - 1], [pt.cx * CF / s, pt.cy * CF / s + k], [(pt.cx + PATCH) * CF / s - 1, pt.cy * CF / s + k]]) if (xx < w && yy < h) rgb.set([255, 255, 0], (yy * w + xx) * 3);
-  png(path.join(OUT, 'preview-country.png'), w, h, rgb);
+  const k = CF / s;
+  for (const pt of patches) for (let j = 0; j < PATCH * k; j++) for (const [xx, yy] of [[pt.cx * k + j, pt.cy * k], [pt.cx * k + j, (pt.cy + PATCH) * k - 1], [pt.cx * k, pt.cy * k + j], [(pt.cx + PATCH) * k - 1, pt.cy * k + j]]) if (xx < w && yy < h) rgb.set([200, 120, 0], (yy * w + xx) * 3);
+  fs.mkdirSync(path.join(ROOT, 'docs'), { recursive: true });
+  png(path.join(ROOT, 'docs', 'thailand-model.png'), w, h, rgb);
 }
 
 // names (OpenStreetMap Nominatim, province level)
@@ -410,24 +449,34 @@ for (let k = 0; k < patches.length; k++) {
   const z = await mosaic(30, g);
   const sea = seaMask(z, px, px);
   const mx = (MX / 3) * Math.cos(((lat1 - size / 2) * Math.PI) / 180) / Math.cos((LATM * Math.PI) / 180), my = MY / 3;
-  // drainage on the 30 m ground; water from upstream of the patch comes in where the 90 m drainage enters it
+  // rivers: the 90 m river lines drawn onto the 30 m ground (centre to centre of each 90 m pixel and the
+  // one it drains to), so the fine area has the same rivers, sizes and water surfaces as the country
   const X0 = pt.cx * CF, Y0 = pt.cy * CF, W90 = PATCH * CF;
-  const extra = new Float32Array(px * px);
-  let injected = 0;
+  const ws = new Float32Array(px * px).fill(NaN), chan = new Uint8Array(px * px);
+  let maxKm2 = 0;
   for (let y = Y0 - 1; y <= Y0 + W90; y++) for (let x = X0 - 1; x <= X0 + W90; x++) {
-    if (x >= X0 && x < X0 + W90 && y >= Y0 && y < Y0 + W90) continue;
     if (x < 0 || y < 0 || x >= FX || y >= FY) continue;
-    const P = y * FX + x, dd = d90.dir[P];
-    if (dd < 1 || dd > 8 || acc90[P] < 50) continue;
-    const D = P + d90.OFF[dd - 1], dx = (D % FX) - X0, dy = ((D / FX) | 0) - Y0;
-    if (dx < 0 || dy < 0 || dx >= W90 || dy >= W90) continue;
-    extra[(dy * 3 + 1) * px + dx * 3 + 1] += acc90[P];
-    injected += acc90[P];
+    const P = y * FX + x;
+    if (!line90[P]) continue;
+    if (x >= X0 && y >= Y0 && x < X0 + W90 && y < Y0 + W90) maxKm2 = Math.max(maxKm2, acc90[P]);
+    const q = Q_SPEC * acc90[P], wsP = d90.fz[P] / 10, bed = wsP - depth(q), rad = Math.max(0, Math.floor((width(q) / mx - 1) / 2));
+    const cx = (x - X0) * 3 + 1, cy = (y - Y0) * 3 + 1;
+    let tx = cx, ty = cy;
+    const dd = d90.dir[P];
+    if (dd >= 1 && dd <= 8) { const D = P + d90.OFF[dd - 1]; tx = ((D % FX) - X0) * 3 + 1; ty = (((D / FX) | 0) - Y0) * 3 + 1; }
+    for (let st = 0; st <= 3; st++) {
+      const ix = Math.round(cx + ((tx - cx) * st) / 3), iy = Math.round(cy + ((ty - cy) * st) / 3);
+      for (let dy = -rad; dy <= rad; dy++) for (let dx = -rad; dx <= rad; dx++) {
+        const xx = ix + dx, yy = iy + dy;
+        if (xx < 0 || yy < 0 || xx >= px || yy >= px) continue;
+        const r = yy * px + xx;
+        if (sea[r]) continue;
+        if (bed < z[r]) z[r] = bed;
+        ws[r] = chan[r] ? Math.min(ws[r], wsP) : wsP;
+        chan[r] = 1;
+      }
+    }
   }
-  const d30 = drainage(z, sea, px, px);
-  const acc30 = upstream(d30, px, px, lat1, C30, MX0 / 3, my, extra);
-  const ws = new Float32Array(px * px).fill(NaN);
-  const chan = cutChannels(z, sea, d30, acc30, px, px, A_PATCH, mx, (q, w) => { ws[q] = Number.isNaN(ws[q]) ? w : Math.min(ws[q], w); });
   const zc = new Int32Array(px * px), w = new Uint8Array(px * px);
   let zmin = Infinity, zmax = -Infinity;
   for (let p = 0; p < px * px; p++) { zc[p] = Math.round(z[p] * 100); if (sea[p]) w[p] = W_SEA; zmin = Math.min(zmin, zc[p]); zmax = Math.max(zmax, zc[p]); }
@@ -451,10 +500,8 @@ for (let k = 0; k < patches.length; k++) {
   ]);
   const gz = zlib.gzipSync(pack, { level: 9 });
   fs.writeFileSync(path.join(OUT, `patch-${id}.bin`), gz);
-  let maxKm2 = 0;
-  for (let q = 0; q < px * px; q++) if (acc30[q] > maxKm2) maxKm2 = acc30[q];
-  patchMeta.push({ id, name, lon0: +lon0.toFixed(4), lat1: +lat1.toFixed(4), size, cx0: pt.cx, cy0: pt.cy, cells: nc * nc, proneKm2: pt.proneKm2, bytes: gz.length, biggestRiverKm2: Math.round(maxKm2) });
-  log(`patch ${id} ${name.en} / ${name.th}: ${(gz.length / 1e6).toFixed(1)} MB; ${Math.round(injected)} km2 flows in, biggest river ${Math.round(maxKm2)} km2, ${chan.reduce((a, b) => a + b, 0)} river pixels`);
+  patchMeta.push({ id, name, region: pt.region, lon0: +lon0.toFixed(4), lat1: +lat1.toFixed(4), size, cx0: pt.cx, cy0: pt.cy, cells: nc * nc, proneKm2: pt.proneKm2, bytes: gz.length, biggestRiverKm2: Math.round(maxKm2) });
+  log(`patch ${id} ${name.en} / ${name.th}: ${(gz.length / 1e6).toFixed(1)} MB; biggest river ${Math.round(maxKm2)} km2, ${chan.reduce((a, b) => a + b, 0)} river pixels`);
 }
 
 // ---------------------------------------------------------------- 5. write the country pack and index
