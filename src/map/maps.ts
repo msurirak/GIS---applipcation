@@ -564,7 +564,7 @@ export class Maps {
   /** Terrain mode with the view set to Off: the one map shows the height of the ground only. */
   private terrainOnly = false;
   /** Thailand mode: the country model's water instead of Bangkok's */
-  readonly country: CountryLayer;
+  country!: CountryLayer;
   private countryOn = false;
   setCountry(on: boolean) {
     if (on === this.countryOn) return;
