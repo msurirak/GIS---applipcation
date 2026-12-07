@@ -590,7 +590,7 @@ export class FloodEngine {
 
 // ---------------------------------------------------------------- statistics helpers (same maths as level.ts, inlined for speed)
 
-function shareBelowFast(g: Level, i: number, e: number) {
+export function shareBelowFast(g: Level, i: number, e: number) {
   const M = g.M, base = i * M, sE = g.sEta, ns = g.sN[i];
   if (e >= sE[base + M - 1]) return 1;
   let k = 0;
@@ -601,7 +601,7 @@ function shareBelowFast(g: Level, i: number, e: number) {
   return r >= ns ? 1 : r / ns;
 }
 
-function depthSumFast(g: Level, i: number, eta: number, thr: number) {
+export function depthSumFast(g: Level, i: number, eta: number, thr: number) {
   const M = g.M, base = i * M, sE = g.sEta, ns = g.sN[i];
   const e = eta - thr;
   const rk = ranksFor(ns, M);
