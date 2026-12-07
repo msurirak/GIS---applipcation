@@ -59,7 +59,7 @@ export function roadsSection(rerender: () => void): HTMLElement | null {
       st.roads.length ? h('table', { class: 't', style: 'margin-top:8px' },
         h('thead', null, h('tr', null, h('th', null, Lx('Road', 'ถนน')), h('th', { class: 'num' }, Lx('Deepest', 'ลึกสุด')), h('th', { class: 'num', title: Lx('Length under 30 cm or more: closed to cars', 'ความยาวที่น้ำ 30 ซม. ขึ้นไป: รถเล็กผ่านไม่ได้') }, Lx('≥30 cm km', '≥30 ซม. กม.')), h('th', { class: 'num', title: Lx('Length under 15 cm or more', 'ความยาวที่น้ำ 15 ซม. ขึ้นไป') }, Lx('≥15 cm km', '≥15 ซม. กม.')))),
         h('tbody', null, ...list)) : h('p', { class: 'note', style: 'margin-top:6px' }, Lx('No road has 15 cm of water or more.', 'ไม่มีถนนที่น้ำลึก 15 ซม. ขึ้นไป')),
-      st.roads.length > 12 ? h('button', { class: 'btn small', type: 'button', style: 'margin-top:6px', onclick: () => { showAll = !showAll; rerender(); } }, showAll ? Lx('Show fewer', 'แสดงน้อยลง') : Lx(`Show ${st.roads.length} roads`, `แสดง ${st.roads.length} สาย`)) : null,
+      st.roads.length > 12 ? h('button', { class: 'btn small', type: 'button', style: 'margin-top:6px', onclick: () => { showAll = !showAll; rerender(); } }, showAll ? Lx('Show fewer', 'แสดงน้อยลง') : Lx(`Show ${st.roads.length} roads`, `แสดง ${st.roads.length} สาย`)) : '',
     );
   };
   if (cache.has(key)) fill(cache.get(key)!);
