@@ -54,7 +54,8 @@ export interface CountryStats {
   t: number;
   floodedKm2: number; // newly flooded land in Thailand on the country cells (more than 10 cm of water)
   patchKm2: number | null; // the same inside the fine area, from its own cells
-  deepest: number; // m, deepest new water on land (fine area if any, else country)
+  deepest: number; // m, deepest new water on river plains (fine area if any, else country)
+  depth90: number; // m, 9 in 10 km2 of newly flooded land are under less than this (fine area if any, else Thailand)
   rainM3: number; inflowM3: number; outflowM3: number; surfaceM3: number;
 }
 /** Per cell: share of the land newly under more than 10 cm of water (0-255), mean depth there (dm). */
@@ -196,11 +197,13 @@ export class CountrySimulation {
   private base: Float32Array[] = []; // flooded shares once the rivers have settled
   private links: { parent: Uint32Array } | null = null;
   private thai: Uint8Array;
+  private prone: Uint8Array;
 
   constructor(country: CountryData, patch: PatchData | null, s: CountryScenario, frames: number, gpu: GPUDevice | null) {
     const make = (lv: Level, cfg: EngineConfig) => (gpu ? new GpuFloodEngine(gpu, lv, cfg) : new FloodEngine(lv, cfg));
     const c = country.level;
     this.thai = country.thai;
+    this.prone = country.prone;
     this.engines.push(make(c, config(c, country.start, country.sources, s, frames, 300, null)));
     this.info.push({ name: 'country', lon0: c.lon0, lat1: c.lat1, cell: c.cell, nx: c.nx, ny: c.ny });
     if (patch) {
@@ -249,10 +252,11 @@ export class CountrySimulation {
   /** The newly flooded land on every level, and the figures (after sync()). */
   snapshot(): { levels: CountryFrameLevel[]; stats: CountryStats } {
     const levels: CountryFrameLevel[] = [];
-    let floodedKm2 = 0, patchKm2: number | null = null, deepest = 0;
+    let floodedKm2 = 0, patchKm2: number | null = null, deepest = 0, depth90 = 0;
     this.engines.forEach((e, l) => {
       const g = e.g, n = g.n, flooded = new Uint8Array(n), depth = new Uint8Array(n), base = this.base[l] ?? new Float32Array(n);
       let km2 = 0, deep = 0;
+      const spread: [number, number][] = []; // depth, km2
       for (let i = 0; i < n; i++) {
         if (e.fixed[i] || !g.sN[i] || g.zRef[i] >= NO_DATA * 0.5) continue;
         const s = shareBelowFast(g, i, e.eta[i] - 0.1), extra = s - base[i];
@@ -261,11 +265,16 @@ export class CountrySimulation {
         if (!(d > 0 && d < 100)) continue; // (dry cells: the depth sum is not defined)
         flooded[i] = Math.min(255, Math.round(extra * 255));
         depth[i] = Math.min(255, Math.round(d * 10));
-        if (l > 0 || this.thai[i]) km2 += (extra * g.landArea[i]) / 1e6;
-        if (d > deep && extra >= 0.05 && (l > 0 || this.thai[i])) deep = d; // (at least 5% of the cell, so small pits do not count)
+        if (l > 0 || this.thai[i]) { const a = (extra * g.landArea[i]) / 1e6; km2 += a; spread.push([d, a]); }
+        // deepest on river plains (country cells with low ground by a big river, or the fine area), over at
+        // least 5% of the cell; mountain gorges and small pits would otherwise lead
+        if (d > deep && extra >= 0.05 && (l > 0 || (this.thai[i] && this.prone[i] >= 26))) deep = d;
       }
       levels.push({ flooded, depth });
-      if (l === 0) { floodedKm2 = km2; deepest = deep; } else { patchKm2 = km2; deepest = deep; }
+      spread.sort((a, b) => a[0] - b[0]);
+      let acc = 0, d90 = 0;
+      for (const [d, a] of spread) { acc += a; d90 = d; if (acc >= 0.9 * km2) break; }
+      if (l === 0) { floodedKm2 = km2; deepest = deep; depth90 = d90; } else { patchKm2 = km2; deepest = deep; depth90 = d90; }
     });
     const T = this.engines[0].totals;
     let surface = 0;
@@ -273,7 +282,7 @@ export class CountrySimulation {
     for (let i = 0; i < c.n; i++) if (!c.fixed[i]) surface += c.V[i];
     return {
       levels,
-      stats: { t: c.t - this.t0, floodedKm2, patchKm2, deepest, rainM3: T.rain, inflowM3: T.inflow, outflowM3: T.outflow + T.river, surfaceM3: surface * c.g.dx * c.g.dy },
+      stats: { t: c.t - this.t0, floodedKm2, patchKm2, deepest, depth90, rainM3: T.rain, inflowM3: T.inflow, outflowM3: T.outflow + T.river, surfaceM3: surface * c.g.dx * c.g.dy },
     };
   }
 
