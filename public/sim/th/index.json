@@ -115,6 +115,23 @@
   {
    "id": "p7",
    "name": {
+    "en": "Chiang Rai Province",
+    "th": "จังหวัดเชียงราย"
+   },
+   "region": "north",
+   "lon0": 99.85,
+   "lat1": 20.05,
+   "size": 0.5,
+   "cx0": 102,
+   "cy0": 58,
+   "cells": 90000,
+   "proneKm2": 249,
+   "bytes": 4498927,
+   "biggestRiverKm2": 10202
+  },
+  {
+   "id": "p8",
+   "name": {
     "en": "Nakhon Ratchasima Province",
     "th": "จังหวัดนครราชสีมา"
    },
@@ -128,6 +145,23 @@
    "proneKm2": 666,
    "bytes": 4073203,
    "biggestRiverKm2": 13717
+  },
+  {
+   "id": "p9",
+   "name": {
+    "en": "Surat Thani Province",
+    "th": "จังหวัดสุราษฎร์ธานี"
+   },
+   "region": "south",
+   "lon0": 98.85,
+   "lat1": 9.1,
+   "size": 0.5,
+   "cx0": 62,
+   "cy0": 496,
+   "cells": 90000,
+   "proneKm2": 158,
+   "bytes": 4983464,
+   "biggestRiverKm2": 12415
   }
  ],
  "inflows": [
