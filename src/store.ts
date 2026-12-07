@@ -19,7 +19,7 @@ export type MapMode =
   | { kind: 'simpleDistricts' }
   | { kind: 'paint' };
 
-export interface Layers { canals: boolean; infra: boolean; zones: boolean; risk: boolean; districts: boolean; flood2011: boolean; subdistrict: boolean; flow: boolean; links: boolean; grid: boolean }
+export interface Layers { canals: boolean; infra: boolean; zones: boolean; risk: boolean; districts: boolean; flood2011: boolean; subdistrict: boolean; flow: boolean; links: boolean; grid: boolean; roads: boolean }
 
 export interface HistoryRow { id: number; label: string; floodedKm2: number; deepest: number; pumped: number }
 
@@ -93,7 +93,7 @@ export const state: AppState = {
   playing: false,
   speed: 1,
   mapMode: { kind: 'inspect' },
-  layers: { canals: true, infra: true, zones: true, risk: false, districts: true, flood2011: false, subdistrict: false, flow: false, links: false, grid: true },
+  layers: { canals: true, infra: true, zones: true, risk: false, districts: true, flood2011: false, subdistrict: false, flow: false, links: false, grid: true, roads: true },
   extra: {},
   selectedDistrict: null,
   history: [],

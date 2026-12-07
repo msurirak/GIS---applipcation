@@ -15,6 +15,7 @@ import { presetsSection, saveSection } from './runs-panel.ts';
 import { dataPanel } from './data-panel.ts';
 import { terrainPanel } from './terrain-panel.ts';
 import { countryPanel } from './country-panel.ts';
+import { initRoadsPanel, roadSetting, roadsSection } from './roads-panel.ts';
 import { QUICK_RAIN, TMD_CLASSES, fieldGrid, rateFor, typicalWeight } from '../data/rain-pattern.ts';
 
 let ctx: Ctx;
@@ -23,6 +24,7 @@ let hoverZone: string | null = null;
 
 export function initPanels(c: Ctx) {
   ctx = c;
+  initRoadsPanel(c);
   panel = document.getElementById('panel')!;
   renderTabs();
   renderPanel();
@@ -243,6 +245,7 @@ function drainPanel() {
         ...TUNNELS.map((tn) => h('div', { class: 'tunnel' }, h('span', null, `${pick(tn)} · ${tn.cap} ${t('unit.m3s')}`),
           toggle('', s.tunnelOverrides[tn.id] ?? d.tunnelsOn, (v) => { s.tunnelOverrides[tn.id] = v; changed(); ctx.maps.renderInfra(); })))),
     ),
+    roadSetting(toggle, () => scenarioChanged()),
     sec(t('drain.clogPreset'),
       select(t('drain.clogPreset'), [...CLOG_PRESETS.map((p) => ({ id: p.id, text: pick(p) })), custom], s.clogPreset, (id) => {
         const p = CLOG_PRESETS.find((x) => x.id === id); if (!p) return;
@@ -423,6 +426,7 @@ export function resultsPanel() {
     worst.length ? sec(t('res.worst'), h('table', { class: 't' },
       h('thead', null, h('tr', null, h('th', null, t('res.colDistrict')), h('th', { class: 'num' }, t('res.colDepth')), h('th', { class: 'num' }, t('res.colFlooded')), h('th', null, t('res.colCause')))),
       h('tbody', null, ...rows))) : null,
+    roadsSection(renderPanel),
     r.done && causes.length ? sec(t('res.why'), ...causes.map(({ share, c }) => h('div', { class: 'cause-row' },
       h('div', { class: 'top' }, h('span', { class: 'sw', style: `background:${causeCss(c, state.theme)}` }), t(`cause.${CAUSES[c]}` as Key), h('span', { class: 'pct' }, pct(share))),
       h('div', { class: 'bar' }, h('i', { style: `width:${Math.round(share * 100)}%;background:${causeCss(c, state.theme)}` })),

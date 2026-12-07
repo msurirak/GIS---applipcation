@@ -61,7 +61,7 @@ export class FloodOverlay {
       return;
     }
     this.retries = 0;
-    const img = await this.client.draw(w.frame, w.overlay, w.theme, plan.view, { water: true, grid: state.layers.grid });
+    const img = await this.client.draw(w.frame, w.overlay, w.theme, plan.view, { water: true, grid: state.layers.grid, roads: state.layers.roads && !!this.client.roads });
     if (!img || (this.client.result?.id ?? 0) !== img.run || this.want !== w) return;
     this.lastMs = img.ms;
     this.setImage(img.data, img.width, img.height, plan.extent);
