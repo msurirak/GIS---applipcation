@@ -139,6 +139,9 @@ export function renderTerrainLegend() {
   );
 }
 
+/** Opens the layer list (from the main menu). */
+export function openLayers() { layersOpen = true; renderLayers(); document.querySelector<HTMLElement>('#layersBox button')?.focus(); }
+
 export function renderLayers() {
   const box = document.getElementById('layersBox')!;
   const btn = h('button', { type: 'button', 'aria-expanded': String(layersOpen), onclick: () => { layersOpen = !layersOpen; renderLayers(); } }, svg(ICONS.layers, 16), t('layers.title'));
