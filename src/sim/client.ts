@@ -57,8 +57,8 @@ export class SimClient {
   private nextId = 1;
   private nextReq = 1;
   private pending: { scenario: Scenario; area: AreaRequest } | null = null;
-  private readyResolvers: ((m: GridMeta) => void)[] = [];
-  private listeners = { status: new Set<Listener>(), frame: new Set<Listener>(), start: new Set<Listener>(), done: new Set<Listener>(), available: new Set<Listener>() };
+  private readyResolvers: { resolve: (m: GridMeta) => void; reject: (e: Error) => void }[] = [];
+  private listeners = { status: new Set<Listener>(), frame: new Set<Listener>(), start: new Set<Listener>(), done: new Set<Listener>(), available: new Set<Listener>(), ready: new Set<Listener>() };
   private imageWaiters = new Map<number, (r: ImageReply | null) => void>();
   private pointWaiters = new Map<number, (r: PointInfo | null) => void>();
   private roadWaiters = new Map<number, (r: RoadStats | null) => void>();
@@ -78,9 +78,11 @@ export class SimClient {
     this.worker.postMessage({ type: 'init', base, port: ch.port1 } satisfies WorkerIn, [ch.port1]);
   }
 
-  ready(): Promise<GridMeta> {
+  /** The description of the model area. It arrives first; the terrain and roads follow (the 'ready' event).
+   *  A run asked for in between starts as soon as they are there. */
+  grid(): Promise<GridMeta> {
     if (this.meta) return Promise.resolve(this.meta);
-    return new Promise((r) => this.readyResolvers.push(r));
+    return new Promise((resolve, reject) => this.readyResolvers.push({ resolve, reject }));
   }
 
   on(kind: keyof SimClient['listeners'], fn: Listener) {
@@ -226,13 +228,18 @@ export class SimClient {
   }
 
   private handle(m: WorkerOut) {
-    if (m.type === 'ready') {
+    if (m.type === 'grid') {
       this.meta = m.meta;
+      for (const r of this.readyResolvers) r.resolve(m.meta);
+      this.readyResolvers = [];
+      return;
+    }
+    if (m.type === 'ready') {
       this.engine = m.engine;
       this.roads = m.roads;
-      this.setStatus({ running: false, phase: 'idle', share: 0, elapsed: 0 });
-      for (const r of this.readyResolvers) r(m.meta);
-      this.readyResolvers = [];
+      // a run may already be waiting for the terrain
+      if (this.status.phase === 'loading' || this.status.phase === 'cancelled') this.setStatus({ running: false, phase: 'idle', share: 0, elapsed: 0 });
+      this.emit('ready');
       return;
     }
     if (m.type === 'selftest') { this.tests.get(m.id)?.(m.report); this.tests.delete(m.id); return; }
@@ -271,6 +278,8 @@ export class SimClient {
         break;
       case 'error':
         if (m.id && m.id !== this.activeId) return;
+        for (const r of this.readyResolvers) r.reject(new Error(m.message));
+        this.readyResolvers = [];
         this.setStatus({ running: false, phase: 'error', share: 0, elapsed: 0, message: m.message });
         break;
     }

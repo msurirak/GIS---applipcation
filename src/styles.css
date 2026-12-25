@@ -62,7 +62,41 @@ button { cursor: pointer; }
   border: 1px solid var(--border); background: var(--surface); color: var(--text);
 }
 .icon-btn:hover { background: var(--surface-2); }
-#menuBtn { display: none; }
+#panelBtn, .mode-name { display: none; }
+.icon-btn:disabled { opacity: .5; cursor: default; }
+.mode-name { border: 0; background: transparent; padding: 6px 4px; font-size: 15px; font-weight: 650; }
+.mode-name::after { content: ' ▾'; color: var(--muted); font-size: 12px; }
+
+/* ---------- main menu and quick guide */
+dialog.menu, dialog.guide { border: 0; padding: 0; background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+dialog.menu::backdrop, dialog.guide::backdrop { background: rgba(7, 12, 22, .45); }
+dialog.menu { margin: 0; width: min(330px, 88vw); height: 100dvh; max-height: none; border-right: 1px solid var(--border); overflow-y: auto; overscroll-behavior: contain; }
+dialog.menu[open] { animation: menu-in .18s ease-out; }
+@keyframes menu-in { from { transform: translateX(-24px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { dialog.menu[open] { animation: none; } }
+dialog.guide { width: min(460px, 92vw); border-radius: 14px; }
+.menu-in { padding: 0 12px 16px; }
+dialog.guide .menu-in { padding: 0 18px 18px; }
+.menu-in > header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; height: var(--header); padding-left: 8px; background: var(--surface); }
+dialog.guide .menu-in > header { padding-left: 0; }
+.menu-in h2 { margin: 0; font-size: 17px; font-weight: 650; }
+.menu-in h3 { margin: 14px 8px 4px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+dialog.guide h3 { margin-left: 0; }
+.menu-item { width: 100%; min-height: 40px; display: flex; align-items: center; gap: 12px; padding: 7px 8px; border: 0; border-radius: 9px; background: transparent; color: var(--text); font-size: 14px; text-align: left; text-decoration: none; }
+.menu-item:hover { background: var(--surface-3); }
+.menu-item svg { flex: none; color: var(--muted); }
+.menu-item.mode span { display: flex; flex-direction: column; line-height: 1.35; }
+.menu-item.mode b { font-weight: 600; }
+.menu-item.mode small { font-size: 12.5px; color: var(--muted); }
+.menu-item[aria-pressed="true"] { background: var(--accent-soft); }
+.menu-item[aria-pressed="true"] b, .menu-item[aria-pressed="true"] svg { color: var(--accent); }
+.menu-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 40px; padding: 3px 8px; }
+.menu-in > .note { margin: 16px 8px 0; }
+dialog.guide ol { margin: 4px 0 0; padding-left: 20px; }
+dialog.guide li { margin-bottom: 8px; }
+.keys-list { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; align-items: center; margin: 8px 0 0; }
+.keys-list dd { margin: 0; }
+kbd { font: inherit; font-size: 12.5px; padding: 2px 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); white-space: nowrap; }
 
 .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 9px; padding: 2px; background: var(--surface-2); }
 .seg button { border: 0; background: transparent; padding: 5px 10px; border-radius: 7px; font-size: 13px; color: var(--muted); white-space: nowrap; }
@@ -289,10 +323,14 @@ table.t .num { text-align: right; }
 .layers-pop .grp { padding: 6px 8px 2px; font-size: 11.5px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
 .layers-pop .cmp-only { display: none; }
 
+/* the controls can be hidden on a wide screen too, for a bigger map */
+@media (min-width: 901px) { body:not(.sidebar-open) .sidebar { display: none; } }
+
 /* ---------- small screens */
 @media (max-width: 900px) {
   :root { --sidebar: min(360px, 92vw); }
-  #menuBtn { display: grid; }
+  #panelBtn { display: grid; }
+  #langSeg, #themeBtn { display: none; } /* both are in the menu */
   .brand p { display: none; }
   .switch-label { display: none; }
   .sidebar { position: absolute; top: var(--header); bottom: 0; left: 0; box-shadow: var(--shadow); transform: translateX(-105%); transition: transform .2s; }
@@ -311,8 +349,9 @@ table.t .num { text-align: right; }
   .topbar { gap: 6px; padding: 0 8px; }
   .brand { display: none; }
   .spacer { display: none; }
-  .compare-ctl { display: none; }
-  #modeSeg { margin-left: auto; }
+  .compare-ctl, #modeSeg { display: none; } /* both are in the menu */
+  .mode-name { display: block; order: 1; }
+  #panelBtn { order: 2; margin-left: auto; }
   .layers-pop .cmp-only { display: block; }
   .seg button { padding: 5px 7px; font-size: 12px; }
   .brand h1 { font-size: 13.5px; }

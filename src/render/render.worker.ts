@@ -50,6 +50,7 @@ function onFeed(m: RenderFeed) {
   if (m.type === 'terrain') {
     fine = { nx: m.nx, ny: m.ny, lon0: m.lon0, lat1: m.lat1, cell: m.cell, z: m.z, w: m.w, d: m.d };
     bank = displayGround(fine);
+    if (pending) tryRender(); // the height map may have been asked for already
     return;
   }
   if (!fine || !bank) return;

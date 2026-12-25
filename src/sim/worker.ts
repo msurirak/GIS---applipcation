@@ -18,7 +18,9 @@ export type WorkerIn =
   | { type: 'selftest'; id: number; scenario: Scenario; area: AreaRequest; frames: number };
 
 export type WorkerOut =
-  | { type: 'ready'; meta: GridMeta; engine: 'gpu' | 'cpu'; roads: RoadMeta | null }
+  // the description of the model area, before the terrain and roads have arrived
+  | { type: 'grid'; meta: GridMeta }
+  | { type: 'ready'; engine: 'gpu' | 'cpu'; roads: RoadMeta | null }
   | { type: 'progress'; id: number; share: number; elapsed: number }
   | { type: 'start'; id: number; levels: LevelInfo[]; focus: number[]; frames: number; duration: number; cells: number; replay?: boolean }
   | { type: 'frame'; id: number; index: number; info: FrameInfo; elapsed: number }
@@ -53,9 +55,12 @@ const post = (m: WorkerOut, transfer: Transferable[] = []) => ctx.postMessage(m,
 const feed = (m: RenderFeed, transfer: Transferable[] = []) => port?.postMessage(m, transfer);
 const pause = () => new Promise<void>((r) => setTimeout(r, 0));
 
+/** settles once the terrain and roads are in; runs asked for earlier wait for it */
+let loaded: Promise<void> = Promise.resolve();
+
 async function init() {
   const [m, packed, roadsRaw] = await Promise.all([
-    fetch(`${base}sim/grid.json`).then((r) => { if (!r.ok) throw new Error(`Could not load grid.json (${r.status})`); return r.json() as Promise<GridMeta>; }),
+    fetch(`${base}sim/grid.json`).then((r) => { if (!r.ok) throw new Error(`Could not load grid.json (${r.status})`); return r.json() as Promise<GridMeta>; }).then((g) => { post({ type: 'grid', meta: g }); return g; }),
     fetch(`${base}sim/terrain.bin`).then((r) => { if (!r.ok) throw new Error(`Could not load the terrain (${r.status})`); return r.arrayBuffer(); }),
     // roads are optional: without the file the model runs on bare ground
     fetch(`${base}sim/roads.bin`).then((r) => (r.ok ? r.arrayBuffer() : null), () => null),
@@ -80,7 +85,7 @@ async function init() {
     const roadClass = Uint8Array.from(net.roads, (r) => r[3]), roadNamed = Uint8Array.from(net.roads, (r) => (r[0] || r[1] || r[2] ? 1 : 0));
     feed({ type: 'roads', pix: net.pix.slice(), z: net.z.slice(), raised: net.raised.slice(), wayOff: net.wayOff.slice(), wayLen: net.wayLen.slice(), wayFlags: net.wayFlags.slice(), wayRoad: net.wayRoad.slice(), roadClass, roadNamed });
   }
-  post({ type: 'ready', meta: m, engine: gpu ? 'gpu' : 'cpu', roads: net ? roadMeta(net, F.dx) : null });
+  post({ type: 'ready', engine: gpu ? 'gpu' : 'cpu', roads: net ? roadMeta(net, F.dx) : null });
   // build the city's fine cells (storage tables, face sills) ahead and put them on the graphics card,
   // so the first run starts at once
   setTimeout(() => {
@@ -93,8 +98,10 @@ async function init() {
 }
 
 async function run(id: number, scenario: Scenario, area: AreaRequest, frames: number, replay = false) {
-  if (!meta || !fine) throw new Error('Simulator data is not loaded yet');
   activeId = id;
+  await loaded;
+  if (activeId !== id) { post({ type: 'cancelled', id }); return; }
+  if (!meta || !fine) throw new Error('Simulator data is not loaded yet');
   const t0 = performance.now();
   const sim = new Simulation(groundFor(scenario), meta, scenario, area, frames, replay, replay ? null : gpu);
   try { await runSim(sim, id, scenario, area, frames, replay, t0); } finally { sim.destroy(); }
@@ -144,7 +151,8 @@ ctx.onmessage = (e) => {
   if (m.type === 'init') {
     base = m.base;
     port = m.port;
-    init().catch((err) => post({ type: 'error', id: 0, message: String(err?.message || err) }));
+    loaded = init();
+    loaded.catch((err) => post({ type: 'error', id: 0, message: String(err?.message || err) }));
   } else if (m.type === 'run') {
     run(m.id, m.scenario, m.area, m.frames).catch((err) => {
       // a problem on the graphics card: run it again on the CPU, and stay there
@@ -162,6 +170,7 @@ ctx.onmessage = (e) => {
 
 /** Runs one scenario on the CPU and on the graphics card and compares the water. */
 async function selfTest(id: number, scenario: Scenario, area: AreaRequest, frames: number) {
+  await loaded;
   if (!meta || !fine) throw new Error('Simulator data is not loaded yet');
   if (!gpu) return { error: 'No WebGPU on this browser' };
   const go = async (dev: GPUDevice | null) => {

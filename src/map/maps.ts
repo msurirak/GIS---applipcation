@@ -14,11 +14,10 @@ import Polyline from '@arcgis/core/geometry/Polyline.js';
 import Point from '@arcgis/core/geometry/Point.js';
 import Extent from '@arcgis/core/geometry/Extent.js';
 import Graphic from '@arcgis/core/Graphic.js';
-import SketchViewModel from '@arcgis/core/widgets/Sketch/SketchViewModel.js';
-import Swipe from '@arcgis/core/widgets/Swipe.js';
+import type SketchViewModel from '@arcgis/core/widgets/Sketch/SketchViewModel.js';
+import type Swipe from '@arcgis/core/widgets/Swipe.js';
 import * as webMercatorUtils from '@arcgis/core/geometry/support/webMercatorUtils.js';
 import * as reactiveUtils from '@arcgis/core/core/reactiveUtils.js';
-import * as unionOperator from '@arcgis/core/geometry/operators/unionOperator.js';
 
 import { t, pick, getLang } from '../i18n.ts';
 import { state, type Overlay } from '../store.ts';
@@ -31,6 +30,11 @@ import { TUNNELS, type RainZoneDef } from '../sim/presets.ts';
 import { eventDayAt, EVENT_ROADS } from '../data/sept2026.ts';
 import { ExtraLayers, type InfoCard } from './extra-layers.ts';
 import { TerrainLayer } from './terrain.ts';
+
+// Big parts of the map library that the first picture does not need: fetched when they are first used.
+type UnionOperator = typeof import('@arcgis/core/geometry/operators/unionOperator.js');
+let unionOperator: UnionOperator | null = null;
+let SwipeWidget: typeof Swipe | null = null;
 
 const BASE = import.meta.env.BASE_URL;
 const WGS84 = { wkid: 4326 };
@@ -101,7 +105,7 @@ export class Maps {
   onSwipeMove: ((position: number) => void) | null = null;
   private flood = new MediaLayer({ source: [], opacity: 1, title: 'flood' });
   private floodOverlay: FloodOverlay | null = null;
-  private sketch!: SketchViewModel;
+  private sketch: SketchViewModel | null = null;
   private clickHandler: ((h: MapHit) => void) | null = null;
 
   constructor(meta: GridMeta) {
@@ -177,13 +181,14 @@ export class Maps {
 
     this.styleDistricts();
     this.syncViews();
-    this.loadCanals().catch(() => { /* flow layers stay off */ });
-    this.setupSketch();
     this.sim.on('click', (e) => this.handleClick(e));
     this.real.on('click', (e) => this.handleRealClick(e));
     this.sim.on('pointer-move', (e) => this.handleHover(e));
     // the real-event map may be hidden (zero size) and only becomes ready once shown
     await this.sim.when();
+    // the canal map for pump routes and flow arrows (1.4 MB to work through) can wait for a quiet moment
+    const later = globalThis.requestIdleCallback ?? ((fn: () => void) => setTimeout(fn, 500));
+    later(() => { this.loadCanals().catch(() => { /* flow layers stay off */ }); }, { timeout: 4000 });
     this.real.when(() => this.syncFromSim());
   }
 
@@ -239,6 +244,7 @@ export class Maps {
     L.levelBox.visible = state.engine && !state.terrain;
     L.infra.visible = s.infra;
     L.zones.visible = s.zones && !state.simple && !state.terrain;
+    if (L.zones.visible && this.zonesWaiting) this.loadUnion();
     L.risk.visible = s.risk;
     L.flood2011.visible = s.flood2011;
     L.subdistrict.visible = s.subdistrict;
@@ -459,16 +465,31 @@ export class Maps {
   // ---------------------------------------------------------------- rain zones, selection, infrastructure
   /** When results are on screen the zones are drawn as outlines only so the water colours stay clear. */
   zonesOutlineOnly = false;
+  /** zones that need the outline of several districts, while the code for that is not loaded */
+  private zonesWaiting: { zones: RainZoneDef[]; highlight?: string | null } | null = null;
+  private unionLoading = false;
+  private loadUnion() {
+    if (this.unionLoading || unionOperator) return;
+    this.unionLoading = true;
+    import('@arcgis/core/geometry/operators/unionOperator.js').then((m) => {
+      unionOperator = m;
+      const w = this.zonesWaiting;
+      if (w) this.renderZones(w.zones, w.highlight);
+    }).catch((err) => console.warn('Zone outlines not loaded:', err)).finally(() => { this.unionLoading = false; });
+  }
 
   renderZones(zones: RainZoneDef[], highlight?: string | null) {
     const layer = this.layers.zones as GraphicsLayer;
     layer.removeAll();
+    this.zonesWaiting = !unionOperator && zones.some((z) => z.kind === 'city' || z.kind === 'districts') ? { zones, highlight } : null;
+    if (this.zonesWaiting && layer.visible) this.loadUnion();
     const fillA = this.zonesOutlineOnly ? 0 : 1;
     for (const z of zones) {
       const col = hexToRgb(z.color);
       const strong = z.id === highlight;
       const sym = { type: 'simple-fill', color: [...col, (strong ? 0.28 : 0.14) * fillA], outline: { color: [...col, 0.95], width: strong ? 2.5 : 1.5, style: z.kind === 'city' ? 'dash' : 'solid' } };
       const polys: Polygon[] = [];
+      if (!unionOperator && (z.kind === 'city' || z.kind === 'districts')) continue; // drawn when the code arrives
       if (z.kind === 'city') {
         if (!this.cityOutline) this.cityOutline = cityOutline([...this.districtPolys.values()]);
         if (this.cityOutline) polys.push(this.cityOutline);
@@ -589,6 +610,15 @@ export class Maps {
 
   /** Swipe view; left of the line shows the real event, or the height of the ground when `terrain`. */
   setSwipe(on: boolean, terrain = false) {
+    if (on && !SwipeWidget) {
+      // the first time: fetch the divider, then ask for the current view again
+      if (!this.swipeLoading) {
+        this.swipeLoading = true;
+        import('@arcgis/core/widgets/Swipe.js').then((m) => { SwipeWidget = m.default; this.onSwipeReady?.(); })
+          .catch((err) => console.warn('Swipe not loaded:', err)).finally(() => { this.swipeLoading = false; });
+      }
+      return;
+    }
     const leading = () => (terrain ? [this.swipeTerrain.layer, this.swipeTerrain.labels] : [this.swipeSeverity, this.swipeRoads]);
     if (on) {
       this.swipeSeverity.visible = !terrain;
@@ -603,7 +633,7 @@ export class Maps {
     }
     if (on && !this.swipe) {
       this.swipeWithTerrain = terrain;
-      this.swipe = new Swipe({
+      this.swipe = new SwipeWidget!({
         view: this.sim,
         leadingLayers: leading(),
         trailingLayers: [this.flood, this.layers.districtsFill as GraphicsLayer],
@@ -631,17 +661,23 @@ export class Maps {
     }
   }
   swipePosition = 50;
+  private swipeLoading = false;
+  /** called once, when the swipe divider's code has arrived */
+  onSwipeReady: (() => void) | null = null;
 
   // ---------------------------------------------------------------- drawing
   private sketchResolve: ((rings: number[][][] | null) => void) | null = null;
-  private setupSketch() {
-    this.sketch = new SketchViewModel({
+  private async setupSketch(): Promise<SketchViewModel> {
+    if (this.sketch) return this.sketch;
+    const { default: Sketch } = await import('@arcgis/core/widgets/Sketch/SketchViewModel.js');
+    if (this.sketch) return this.sketch;
+    const sketch = new Sketch({
       view: this.sim,
       layer: this.layers.sketch as GraphicsLayer,
       polygonSymbol: { type: 'simple-fill', color: [59, 130, 246, 0.2], outline: { color: [59, 130, 246, 1], width: 2 } },
       defaultCreateOptions: { mode: 'click' },
     });
-    this.sketch.on('create', (e) => {
+    sketch.on('create', (e) => {
       if (e.state === 'complete' && e.graphic?.geometry) {
         const g = webMercatorUtils.webMercatorToGeographic(e.graphic.geometry) as Polygon;
         (this.layers.sketch as GraphicsLayer).removeAll();
@@ -652,18 +688,24 @@ export class Maps {
         r?.(null);
       }
     });
+    this.sketch = sketch;
+    return sketch;
   }
 
   draw(shape: 'polygon' | 'circle'): Promise<number[][][] | null> {
     this.cancelDraw();
     return new Promise((resolve) => {
       this.sketchResolve = resolve;
-      this.sketch.create(shape, shape === 'circle' ? { mode: 'freehand' } : { mode: 'click' });
+      this.setupSketch().then(
+        // cancelled or started again while the drawing tool was loading: leave it
+        (sk) => { if (this.sketchResolve === resolve) sk.create(shape, shape === 'circle' ? { mode: 'freehand' } : { mode: 'click' }); },
+        (err) => { console.warn('Drawing tool not loaded:', err); if (this.sketchResolve === resolve) this.sketchResolve = null; resolve(null); },
+      );
     });
   }
 
   cancelDraw() {
-    if (this.sketchResolve) { this.sketch.cancel(); const r = this.sketchResolve; this.sketchResolve = null; r(null); }
+    if (this.sketchResolve) { this.sketch?.cancel(); const r = this.sketchResolve; this.sketchResolve = null; r?.(null); }
   }
 
   // ---------------------------------------------------------------- clicks
@@ -758,7 +800,7 @@ export class Maps {
  *  simplified separately, so their union has many tiny slivers and holes along shared borders;
  *  keep only rings bigger than `minKm2`. */
 function cityOutline(polys: Polygon[], minKm2 = 2): Polygon | null {
-  const u = unionOperator.unionExecuteMany(polys) as Polygon | null;
+  const u = unionOperator!.unionExecuteMany(polys) as Polygon | null;
   if (!u) return null;
   const km2 = (ring: number[][]) => {
     let a = 0;
